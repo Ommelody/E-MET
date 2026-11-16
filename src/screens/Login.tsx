@@ -123,9 +123,9 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
         <div className="relative flex gap-7">
           {[
-            ["3", "ระดับอนุมัติ"],
-            ["9", "โมดูลใช้งาน"],
-            ["100%", "ตรวจสอบย้อนหลัง"],
+            // ["3", "ระดับอนุมัติ"],
+            // ["9", "โมดูลใช้งาน"],
+            // ["100%", "ตรวจสอบย้อนหลัง"],
           ].map(([n, l], i) => (
             <div key={i} className="flex items-center gap-7">
               {i > 0 && <div className="h-8 w-px bg-white/15" />}
