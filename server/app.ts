@@ -12,8 +12,9 @@ import { movementRouter } from "./modules/movement";
 import { purchasingRouter } from "./modules/purchasing";
 import { auditRouter } from "./modules/audit";
 import { Router } from "./lib/router";
+import { envStatus } from "./config";
 
-const healthRouter = Router().get("/", (_req, res) => res.json({ ok: true }));
+const healthRouter = Router().get("/", (_req, res) => res.json({ ok: true, env: envStatus() }));
 
 // ── API routes (ทุกเส้นทางอยู่ใต้ /api) ─────────────────────────
 export const app = new App()

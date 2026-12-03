@@ -5,15 +5,37 @@
  */
 type EnvRecord = Record<string, unknown>;
 
-const env: EnvRecord = {};
+// เก็บ reference ของ env ที่ Cloudflare ส่งมา (ไม่ copy เพราะบาง binding อาจไม่ enumerable)
+let env: EnvRecord = {};
+
+// URL ของโปรเจกต์ Supabase ไม่ใช่ความลับ — ใช้เป็นค่าสำรองถ้าไม่ได้ตั้งใน Cloudflare
+const DEFAULTS: Record<string, string> = {
+  SUPABASE_URL: "https://lsvackdwzllxsqzoxbnb.supabase.co",
+};
 
 export function setEnv(values: EnvRecord) {
-  Object.assign(env, values);
+  if (values) env = values;
+}
+
+function clean(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
 
 function read(name: string): string | undefined {
-  const v = env[name] ?? (typeof process !== "undefined" ? process.env?.[name] : undefined);
-  return typeof v === "string" && v ? v : undefined;
+  return (
+    clean(env[name]) ??
+    clean(typeof process !== "undefined" ? process.env?.[name] : undefined) ??
+    DEFAULTS[name]
+  );
+}
+
+/** สำหรับ /api/health: บอกว่าตัวแปรไหนอ่านได้ (ไม่เปิดเผยค่า) */
+export function envStatus() {
+  return {
+    SUPABASE_URL: clean(env.SUPABASE_URL) ? "set" : DEFAULTS.SUPABASE_URL ? "default" : "missing",
+    SUPABASE_SERVICE_KEY: clean(env.SUPABASE_SERVICE_KEY) ? "set" : "missing",
+    bindings: Object.keys(env ?? {}).filter((k) => k.startsWith("SUPABASE")),
+  };
 }
 
 function required(name: string): string {
