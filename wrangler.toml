@@ -1,0 +1,8 @@
+# Cloudflare Pages — frontend (dist/) + backend (functions/api/[[path]].ts)
+# Secrets (SUPABASE_URL, SUPABASE_SERVICE_KEY) ไม่ใส่ในไฟล์นี้
+# ให้ตั้งที่ Dashboard → Workers & Pages → <project> → Settings → Variables and Secrets
+# หรือใช้คำสั่ง: npx wrangler pages secret put SUPABASE_SERVICE_KEY
+name = "thamc-e-material-v2"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]

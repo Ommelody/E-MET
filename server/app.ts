@@ -1,0 +1,32 @@
+import { App } from "./lib/router";
+import { authRouter } from "./modules/auth";
+import { inventoryRouter } from "./modules/inventory";
+import { requisitionsRouter } from "./modules/requisitions";
+import { goodsReceiptRouter } from "./modules/goodsReceipt";
+import { dashboardRouter } from "./modules/dashboard";
+import { reportsRouter } from "./modules/reports";
+import { adminRouter } from "./modules/admin";
+import { documentsRouter } from "./modules/documents";
+import { announcementsRouter } from "./modules/announcements";
+import { movementRouter } from "./modules/movement";
+import { purchasingRouter } from "./modules/purchasing";
+import { auditRouter } from "./modules/audit";
+import { Router } from "./lib/router";
+
+const healthRouter = Router().get("/", (_req, res) => res.json({ ok: true }));
+
+// ── API routes (ทุกเส้นทางอยู่ใต้ /api) ─────────────────────────
+export const app = new App()
+  .use("/api/health", healthRouter)
+  .use("/api/auth", authRouter)
+  .use("/api/inventory", inventoryRouter)
+  .use("/api/requisitions", requisitionsRouter)
+  .use("/api/goods-receipt", goodsReceiptRouter)
+  .use("/api/dashboard", dashboardRouter)
+  .use("/api/reports", reportsRouter)
+  .use("/api/admin", adminRouter)
+  .use("/api/documents", documentsRouter)
+  .use("/api/announcements", announcementsRouter)
+  .use("/api/movement", movementRouter)
+  .use("/api/purchasing", purchasingRouter)
+  .use("/api/audit", auditRouter);

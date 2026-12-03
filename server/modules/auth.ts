@@ -1,7 +1,8 @@
-import { Router } from "express";
+import { Router } from "../lib/router";
 import { db } from "../supabase.js";
 import { hashPassword, verifyPassword, needsUpgrade } from "../lib/password.js";
 import { logAudit } from "../lib/audit.js";
+import { background } from "../lib/background.js";
 
 /**
  * โมดูล Auth — คงพฤติกรรม/ข้อมูลผู้ใช้เดิมทั้งหมดไว้
@@ -42,7 +43,7 @@ authRouter.post("/login", async (req, res) => {
   // อัปเกรดรหัสผ่านรูปแบบเก่าเป็น bcrypt แบบเงียบ ๆ เบื้องหลัง
   if (needsUpgrade(user.password)) {
     const newHash = await hashPassword(password);
-    db.from("users").update({ password: newHash }).eq("username", user.username).then(() => {});
+    background(Promise.resolve(db.from("users").update({ password: newHash }).eq("username", user.username)));
   }
 
   logAudit({ actor: user.username, actorName: user.name, actorRole: user.role, action: "LOGIN", detail: "เข้าสู่ระบบ" });

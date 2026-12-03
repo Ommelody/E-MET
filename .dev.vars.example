@@ -1,0 +1,4 @@
+# คัดลอกเป็น .dev.vars แล้วกรอกค่า (ใช้ตอนรัน `npm run dev` / `wrangler pages dev` ในเครื่อง)
+# ห้าม commit ไฟล์ .dev.vars
+SUPABASE_URL=https://xxxxxxxx.supabase.co
+SUPABASE_SERVICE_KEY=your-service-role-key

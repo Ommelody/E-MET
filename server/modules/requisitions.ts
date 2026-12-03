@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
 import { generateRequisitionId, generateGoodsIssueId } from "../lib/ids";
