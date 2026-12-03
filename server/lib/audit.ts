@@ -1,10 +1,11 @@
 import { db } from "../supabase";
+import { background } from "./background";
 
 /**
  * บันทึก Audit Log — เรียกจาก route ต่าง ๆ เมื่อมีการกระทำสำคัญ
  * ไม่ throw error (การ log ล้มเหลวต้องไม่ทำให้งานหลักพัง)
  */
-export async function logAudit(entry: {
+export function logAudit(entry: {
   actor?: string;
   actorName?: string;
   actorRole?: string;
@@ -14,6 +15,11 @@ export async function logAudit(entry: {
   detail?: string;
   ip?: string;
 }) {
+  // ส่งเข้า waitUntil เพื่อให้บันทึกเสร็จแม้ route จะไม่ได้ await
+  return background(writeAudit(entry));
+}
+
+async function writeAudit(entry: Parameters<typeof logAudit>[0]) {
   try {
     await db.from("audit_logs").insert({
       actor: entry.actor || null,

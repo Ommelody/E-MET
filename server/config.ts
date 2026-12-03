@@ -1,20 +1,36 @@
-import dotenv from "dotenv";
+/**
+ * อ่านค่าตัวแปรแวดล้อม
+ * - บน Cloudflare Pages: มาจาก context.env (Settings → Variables and Secrets) ผ่าน setEnv()
+ * - รันในเครื่องด้วย `wrangler pages dev`: มาจากไฟล์ .dev.vars
+ */
+type EnvRecord = Record<string, unknown>;
 
-dotenv.config();
+const env: EnvRecord = {};
+
+export function setEnv(values: EnvRecord) {
+  Object.assign(env, values);
+}
+
+function read(name: string): string | undefined {
+  const v = env[name] ?? (typeof process !== "undefined" ? process.env?.[name] : undefined);
+  return typeof v === "string" && v ? v : undefined;
+}
 
 function required(name: string): string {
-  const v = process.env[name];
+  const v = read(name);
   if (!v) {
     throw new Error(
-      `[config] ขาดตัวแปรแวดล้อม ${name} — คัดลอก .env.example เป็น .env แล้วกรอกค่าให้ครบ`
+      `[config] ขาดตัวแปรแวดล้อม ${name} — ตั้งค่าใน Cloudflare Pages (Settings → Variables and Secrets) หรือไฟล์ .dev.vars ตอนรันในเครื่อง`
     );
   }
   return v;
 }
 
 export const config = {
-  supabaseUrl: required("SUPABASE_URL"),
-  supabaseServiceKey: required("SUPABASE_SERVICE_KEY"),
-  port: Number(process.env.PORT) || 3000,
-  isProd: process.env.NODE_ENV === "production",
+  get supabaseUrl() {
+    return required("SUPABASE_URL");
+  },
+  get supabaseServiceKey() {
+    return required("SUPABASE_SERVICE_KEY");
+  },
 };

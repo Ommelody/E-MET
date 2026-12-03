@@ -4,10 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch server/index.ts",
-    "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/server.cjs",
-    "start": "NODE_ENV=production node dist/server.cjs",
-    "clean": "rm -rf dist",
+    "dev": "npm run build && wrangler pages dev",
+    "dev:ui": "vite",
+    "build": "vite build",
+    "preview": "npm run build && wrangler pages dev",
+    "deploy": "npm run build && wrangler pages deploy",
+    "backup": "node scripts/backup.mjs",
+    "clean": "rm -rf dist .wrangler",
     "lint": "tsc --noEmit"
   },
   "engines": {
@@ -19,7 +22,6 @@
     "@vitejs/plugin-react": "^5.0.4",
     "bcryptjs": "^2.4.3",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
@@ -28,14 +30,12 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
-    "@types/node": "^22.14.0",
     "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.14.0",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
-    "typescript": "~5.8.2"
+    "typescript": "~5.8.2",
+    "wrangler": "^4.170.0"
   }
 }
