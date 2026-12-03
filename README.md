@@ -55,9 +55,10 @@ npx wrangler pages secret put SUPABASE_SERVICE_KEY
 npm run deploy
 ```
 
-> ⚠️ **แผนที่ต้องใช้:** การเข้ารหัสรหัสผ่านด้วย bcrypt ใช้ CPU ราว 100–200 ms ต่อครั้ง
-> แต่แผน **Workers Free** จำกัด CPU ไว้ 10 ms ต่อ request — ตอนล็อกอิน/สมัคร/เปลี่ยนรหัสผ่านอาจขึ้น error
-> แนะนำให้เปิด **Workers Paid** (US$5/เดือน, CPU สูงสุด 30 วินาที/request) ที่ Dashboard → Workers & Pages → Plans
+> 🔐 **รหัสผ่าน:** เก็บเป็น PBKDF2-SHA256 (WebCrypto, ~3 ms CPU) จึงใช้แผน **Workers Free** (ลิมิต 10 ms CPU/request) ได้
+> บัญชีเก่าที่เป็น `hashed_...` ล็อกอินได้ตามปกติและถูกอัปเกรดเป็น PBKDF2 อัตโนมัติ
+> บัญชีที่เป็น bcrypt (`$2a$...`) ยังตรวจได้ แต่ใช้ CPU ~80 ms+ อาจเกินลิมิตแผนฟรี → ถ้าล็อกอินไม่ได้ให้ Admin รีเซ็ตรหัสผ่านให้ในหน้า Admin
+> (ดูจำนวนบัญชี bcrypt ได้ด้วย SQL: `select count(*) from users where password like '$2%';`)
 
 > ℹ️ ขนาด request สูงสุด 100 MB (แผน Free/Pro) — พอสำหรับการอัปโหลดรูปพัสดุแบบ base64
 
