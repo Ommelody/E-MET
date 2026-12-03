@@ -52,7 +52,7 @@ export default function QRScanner({ onFound, onClose }: { onFound: (text: string
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}>
       <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-          <h3 className="flex items-center gap-2 text-base font-bold text-slate-800"><Camera className="h-5 w-5 text-[#5b4df6]" />สแกน QR พัสดุ</h3>
+          <h3 className="flex items-center gap-2 text-base font-bold text-slate-800"><Camera className="h-5 w-5 text-brand" />สแกน QR พัสดุ</h3>
           <button onClick={close} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
         <div className="p-4">

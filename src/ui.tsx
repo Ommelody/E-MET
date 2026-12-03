@@ -10,7 +10,7 @@ export function Button({
   const base = "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer border";
   const sizes = { sm: "px-3 py-1.5 text-xs", md: "px-4 py-2.5 text-sm" };
   const variants = {
-    primary: "border-transparent bg-[#5b4df6] text-white hover:bg-[#4c3fe0] shadow-sm",
+    primary: "border-transparent bg-brand text-white hover:bg-brand-600 shadow-sm",
     success: "border-transparent bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm",
     danger: "border-transparent bg-rose-600 text-white hover:bg-rose-700 shadow-sm",
     ghost: "border-transparent bg-transparent text-slate-600 hover:bg-slate-100",
@@ -35,7 +35,7 @@ export function Badge({ children, bg, color }: { children: ReactNode; bg: string
 
 /* ── ช่องกรอก ─────────────────────────────────────────────── */
 export const inputClass =
-  "w-full rounded-lg border-[1.5px] border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-[#5b4df6] focus:bg-white focus:shadow-[0_0_0_3px_rgba(91,77,246,.14)]";
+  "w-full rounded-lg border-[1.5px] border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-brand focus:bg-white focus:shadow-[0_0_0_3px_var(--color-brand-100)]";
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (

@@ -1,9 +1,42 @@
-@import url("https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap");
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Prompt", ui-sans-serif, system-ui, sans-serif;
+/* ── ธีมสี ──────────────────────────────────────────────────────
+   สีหลักของระบบมาจากตัวแปร --brand ตัวเดียว (ตั้งค่าโดย src/theme.tsx)
+   เฉดอ่อน/เข้มคำนวณด้วย color-mix ทำให้เปลี่ยนธีมได้ทันทีทั้งระบบ
+   คลาส indigo-* เดิมทุกจุดจะกลายเป็นสีธีมอัตโนมัติ */
+:root {
+  --brand: #1f6b46;
+  --app-font: "IBM Plex Sans Thai";
+}
+
+@theme inline {
+  --font-sans: var(--app-font), "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-brand: var(--brand);
+  --color-brand-50: color-mix(in srgb, var(--brand) 7%, #fff);
+  --color-brand-100: color-mix(in srgb, var(--brand) 14%, #fff);
+  --color-brand-200: color-mix(in srgb, var(--brand) 26%, #fff);
+  --color-brand-300: color-mix(in srgb, var(--brand) 45%, #fff);
+  --color-brand-400: color-mix(in srgb, var(--brand) 72%, #fff);
+  --color-brand-500: var(--brand);
+  --color-brand-600: color-mix(in srgb, var(--brand) 85%, #000);
+  --color-brand-700: color-mix(in srgb, var(--brand) 70%, #000);
+  --color-brand-800: color-mix(in srgb, var(--brand) 55%, #000);
+  --color-brand-900: color-mix(in srgb, var(--brand) 38%, #000);
+  --color-app: color-mix(in srgb, var(--brand) 4%, #f4f6f5);
+
+  --color-indigo-50: color-mix(in srgb, var(--brand) 7%, #fff);
+  --color-indigo-100: color-mix(in srgb, var(--brand) 14%, #fff);
+  --color-indigo-200: color-mix(in srgb, var(--brand) 26%, #fff);
+  --color-indigo-300: color-mix(in srgb, var(--brand) 45%, #fff);
+  --color-indigo-400: color-mix(in srgb, var(--brand) 72%, #fff);
+  --color-indigo-500: var(--brand);
+  --color-indigo-600: color-mix(in srgb, var(--brand) 85%, #000);
+  --color-indigo-700: color-mix(in srgb, var(--brand) 70%, #000);
+  --color-indigo-800: color-mix(in srgb, var(--brand) 55%, #000);
+  --color-indigo-900: color-mix(in srgb, var(--brand) 38%, #000);
 }
 
 html,
@@ -28,9 +61,9 @@ nav::-webkit-scrollbar-track {
   background: transparent;
 }
 nav::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(100, 116, 139, 0.22);
   border-radius: 999px;
 }
 nav::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(100, 116, 139, 0.4);
 }

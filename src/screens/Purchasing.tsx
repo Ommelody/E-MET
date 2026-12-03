@@ -66,7 +66,7 @@ export default function Purchasing({ user }: { user: User }) {
 
       {/* พารามิเตอร์ที่ผู้ใช้ปรับได้ */}
       <Card className="mb-4 p-5">
-        <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><Settings2 className="h-4 w-4 text-[#5b4df6]" />พารามิเตอร์การคำนวณ (ปรับได้)</div>
+        <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><Settings2 className="h-4 w-4 text-brand" />พารามิเตอร์การคำนวณ (ปรับได้)</div>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
           <Field label="ย้อนหลังคำนวณ (วัน)"><input type="number" className={inputClass} value={p.lookbackDays} onChange={(e) => setP({ ...p, lookbackDays: e.target.value })} /></Field>
           <Field label="รอของ Lead time (วัน)"><input type="number" className={inputClass} value={p.leadTimeDays} onChange={(e) => setP({ ...p, leadTimeDays: e.target.value })} /></Field>

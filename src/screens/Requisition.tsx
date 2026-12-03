@@ -114,7 +114,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
             <h3 className="m-0 text-sm font-bold text-slate-700">สรุปใบเบิก</h3>
             <div className="mt-4 flex justify-between text-sm"><span className="text-slate-500">จำนวนรายการ</span><span className="font-semibold text-slate-700">{lines.length}</span></div>
             <div className="mt-2 flex justify-between text-sm"><span className="text-slate-500">จำนวนรวม (ชิ้น)</span><span className="font-semibold text-slate-700">{fmtNumber(lines.reduce((s, l) => s + l.quantity, 0))}</span></div>
-            <div className="mt-3 border-t border-slate-100 pt-3 flex justify-between"><span className="font-semibold text-slate-600">มูลค่ารวมโดยประมาณ</span><span className="text-lg font-bold text-[#5b4df6]">{fmtBaht(total)}</span></div>
+            <div className="mt-3 border-t border-slate-100 pt-3 flex justify-between"><span className="font-semibold text-slate-600">มูลค่ารวมโดยประมาณ</span><span className="text-lg font-bold text-brand">{fmtBaht(total)}</span></div>
             <Button className="mt-5 w-full" onClick={submit} disabled={submitting}><Send className="h-4 w-4" />{submitting ? "กำลังส่ง…" : "ส่งใบเบิก"}</Button>
             <p className="mt-3 text-center text-[11px] text-slate-400">ใบเบิกจะเข้าสู่ขั้นตอนอนุมัติโดยหัวหน้างานก่อน</p>
           </Card>
@@ -160,7 +160,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><CheckCircle2 className="h-9 w-9" /></div>
             <h3 className="mt-4 text-lg font-bold text-slate-800">ส่งคำขอสำเร็จ!</h3>
             <p className="mt-1 text-sm text-slate-500">ระบบสร้างใบเบิกเลขที่</p>
-            <div className="my-3 rounded-xl bg-indigo-50 py-3 font-mono text-xl font-bold text-[#5b4df6]">{successId}</div>
+            <div className="my-3 rounded-xl bg-indigo-50 py-3 font-mono text-xl font-bold text-brand">{successId}</div>
             <p className="text-xs text-slate-400">ใบเบิกเข้าสู่ขั้นตอนอนุมัติโดยหัวหน้างานก่อน</p>
             <div className="mt-5 flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => setSuccessId(null)}>สร้างใบใหม่</Button>
