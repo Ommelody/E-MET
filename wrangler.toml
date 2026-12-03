@@ -6,8 +6,3 @@ name = "e-met"
 pages_build_output_dir = "./dist"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
-
-# ค่าที่ไม่ใช่ความลับใส่ที่นี่ — เมื่อมี wrangler.toml, Cloudflare Pages ใช้ไฟล์นี้เป็นตัวหลัก
-# และไม่อ่านตัวแปรแบบ Text ที่ตั้งใน Dashboard (ส่วน SUPABASE_SERVICE_KEY ให้ตั้งเป็น Secret ใน Dashboard)
-[vars]
-SUPABASE_URL = "https://lsvackdwzllxsqzoxbnb.supabase.co"
