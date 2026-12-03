@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
-  History as HistoryIcon, BarChart3, Shield, UserCog, LogOut, Boxes, Menu, X, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
+  History as HistoryIcon, BarChart3, Shield, LogOut, Boxes, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
+  PanelLeftClose, PanelLeftOpen, Palette, Check, CalendarDays,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -19,9 +20,11 @@ import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import Profile from "./screens/Profile";
 import { ToastProvider } from "./ui";
+import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
 
 const STORAGE_KEY = "thamc_user";
+const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
 type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "profile";
 
@@ -51,6 +54,10 @@ export default function App() {
   });
   const [tab, setTab] = useState<TabId>("announcements");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
+  const [themeOpen, setThemeOpen] = useState(false);
+  const { prefs, setTheme, setFont } = useTheme();
+  const toggleCollapsed = () => setCollapsed((c) => { try { localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1"); } catch { /* ignore */ } return !c; });
 
   const setAndStore = (u: User | null) => {
     if (u) localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
@@ -75,28 +82,31 @@ export default function App() {
     .slice(0, 4) as typeof NAV;
   const bottomNav = [...bottomMain, { id: "__more", label: "เพิ่มเติม", icon: Menu } as any];
 
-  const SidebarInner = (
+  // mini = ย่อเหลือแต่ไอคอน (เฉพาะจอใหญ่) ส่วนใน drawer มือถือแสดงเต็มเสมอ
+  const Sidebar = ({ mini }: { mini: boolean }) => (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#5b4df6] shadow-[0_8px_20px_-6px_rgba(91,77,246,.6)]"><Boxes className="h-5 w-5 text-white" /></div>
-        <div>
-          <div className="text-sm font-bold text-white">THAMC e-Material</div>
-          <div className="text-[10px] text-slate-400">Inventory Management</div>
-        </div>
+      <div className={`flex items-center gap-2.5 py-[18px] ${mini ? "justify-center px-0" : "px-[18px]"}`}>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white"><Boxes className="h-5 w-5" /></div>
+        {!mini && (
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-bold text-slate-800">THAMC e-Material</div>
+            <div className="truncate text-[11px] text-slate-500">ศูนย์การแพทย์ธรรมศาสตร์</div>
+          </div>
+        )}
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-2">
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2">
         {GROUP_ORDER.filter((g) => visibleNav.some((n) => n.group === g)).map((g) => (
-          <div key={g} className="mb-3">
-            <div className="px-3.5 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{g}</div>
-            <div className="space-y-1">
+          <div key={g} className={mini ? "mt-1.5 border-t border-slate-100 pt-1.5 first:mt-0 first:border-t-0" : "mb-1"}>
+            {!mini && <div className="px-3 pb-1 pt-3 text-[11px] font-semibold text-slate-400">{g}</div>}
+            <div className="space-y-0.5">
               {visibleNav.filter((n) => n.group === g).map((n) => {
                 const Icon = n.icon;
                 const active = tab === n.id;
                 return (
-                  <button key={n.id} onClick={() => go(n.id)}
-                    className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border-none px-3.5 py-2.5 text-left text-sm font-medium transition ${active ? "bg-[#5b4df6] text-white shadow-[0_6px_18px_-8px_rgba(91,77,246,.8)]" : "bg-transparent text-slate-300 hover:bg-white/5 hover:text-white"}`}>
-                    <Icon className="h-[18px] w-[18px] shrink-0" />{n.label}
+                  <button key={n.id} onClick={() => go(n.id)} title={mini ? n.label : undefined}
+                    className={`flex w-full cursor-pointer items-center gap-3 whitespace-nowrap rounded-[11px] border-none py-2.5 text-left text-sm font-medium transition ${mini ? "justify-center px-0" : "px-3"} ${active ? "bg-brand text-white shadow-[0_8px_18px_-10px_var(--brand)]" : "bg-transparent text-slate-700 hover:bg-brand-50 hover:text-brand-800"}`}>
+                    <Icon className="h-[18px] w-[18px] shrink-0" />{!mini && n.label}
                   </button>
                 );
               })}
@@ -105,18 +115,62 @@ export default function App() {
         ))}
       </nav>
 
-      <div className="border-t border-white/10 p-3">
-        <button onClick={() => go("profile")} className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border-none px-3 py-2.5 text-left transition ${tab === "profile" ? "bg-white/10" : "bg-transparent hover:bg-white/5"}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#5b4df6] text-sm font-bold text-white">{user.name.charAt(0)}</div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-semibold text-white">{user.name}</div>
-            <div className="truncate text-[10px] text-slate-400">{user.role} · {user.department}</div>
-          </div>
+      <div className="border-t border-slate-100 p-3">
+        <button onClick={() => go("profile")} title={mini ? "โปรไฟล์" : undefined} className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[11px] border-none p-2 text-left transition ${mini ? "justify-center" : ""} ${tab === "profile" ? "bg-brand-50" : "bg-transparent hover:bg-brand-50"}`}>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand-100 text-sm font-bold text-brand-800">{user.name.charAt(0)}</div>
+          {!mini && (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-semibold text-slate-800">{user.name}</div>
+              <div className="truncate text-[11px] text-slate-500">{user.role} · {user.department}</div>
+            </div>
+          )}
         </button>
-        <button onClick={() => { setAndStore(null); setTab("announcements"); }} className="mt-1 flex w-full cursor-pointer items-center gap-3 rounded-xl border-none bg-transparent px-3.5 py-2.5 text-left text-sm font-medium text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-300">
-          <LogOut className="h-[18px] w-[18px]" />ออกจากระบบ
+        <button onClick={() => { setAndStore(null); setTab("announcements"); }} title={mini ? "ออกจากระบบ" : undefined} className={`mt-1 flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
+          <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
         </button>
       </div>
+    </div>
+  );
+
+  const currentLabel = tab === "profile" ? "โปรไฟล์" : NAV.find((n) => n.id === tab)?.label || "";
+  const today = new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+
+  const ThemePicker = (
+    <div className="relative">
+      <button onClick={() => setThemeOpen((o) => !o)} title="เลือกธีมสี" aria-label="เลือกธีมสี"
+        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] border-none bg-transparent text-slate-500 transition hover:bg-brand-50 hover:text-brand-800">
+        <Palette className="h-[18px] w-[18px]" />
+      </button>
+      {themeOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setThemeOpen(false)} />
+          <div className="absolute right-0 top-11 z-50 w-[272px] rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_18px_40px_-12px_rgba(15,23,42,.25)]">
+            <div className="mb-2.5 text-[13px] font-bold text-slate-800">ธีมสีของระบบ</div>
+            <div className="grid grid-cols-4 gap-2">
+              {THEMES.map((t) => {
+                const on = prefs.theme === t.id;
+                return (
+                  <button key={t.id} onClick={() => setTheme(t.id)} title={t.name}
+                    className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-[10px] border bg-white px-1 py-2 text-[11px] text-slate-600 transition ${on ? "border-brand shadow-[0_0_0_2px_var(--color-brand-100)]" : "border-slate-200 hover:border-slate-300"}`}>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full text-white" style={{ background: t.color }}>{on && <Check className="h-3.5 w-3.5" />}</span>
+                    <span className="leading-tight">{t.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mb-2 mt-4 text-[13px] font-bold text-slate-800">ฟอนต์</div>
+            <div className="flex flex-col gap-1">
+              {FONTS.map((f) => (
+                <button key={f} onClick={() => setFont(f)} style={{ fontFamily: `"${f}"` }}
+                  className={`flex cursor-pointer items-center justify-between rounded-lg border-none px-3 py-2 text-left text-sm transition ${prefs.font === f ? "bg-brand-50 font-semibold text-brand-800" : "bg-transparent text-slate-700 hover:bg-slate-50"}`}>
+                  {f}{prefs.font === f && <Check className="h-4 w-4" />}
+                </button>
+              ))}
+            </div>
+            <p className="m-0 mt-3 text-[11.5px] text-slate-400">ระบบจำค่าที่เลือกไว้ในเครื่องนี้</p>
+          </div>
+        </>
+      )}
     </div>
   );
 
@@ -142,26 +196,38 @@ export default function App() {
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen bg-[#f6f7fb] font-sans">
-        {/* Sidebar (desktop) */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-[#141034] lg:flex">{SidebarInner}</aside>
+      <div className="flex min-h-screen bg-app font-sans">
+        {/* Sidebar (desktop) — ย่อ/ขยายได้ */}
+        <aside className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-[width] duration-200 lg:flex ${collapsed ? "w-[76px]" : "w-64"}`}><Sidebar mini={collapsed} /></aside>
 
         {/* Sidebar (mobile drawer) */}
         {mobileOpen && (
           <div className="fixed inset-0 z-40 lg:hidden">
-            <div className="absolute inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
-            <aside className="absolute left-0 top-0 h-full w-64 bg-[#141034]">{SidebarInner}</aside>
+            <div className="absolute inset-0 bg-slate-900/45" onClick={() => setMobileOpen(false)} />
+            <aside className="absolute left-0 top-0 h-full w-64 bg-white shadow-xl">{<Sidebar mini={false} />}</aside>
           </div>
         )}
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 pb-3 backdrop-blur lg:hidden" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 12px)" }}>
-            <button onClick={() => setMobileOpen(true)} className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-slate-100 text-slate-600"><Menu className="h-5 w-5" /></button>
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5b4df6]"><Boxes className="h-4 w-4 text-white" /></div>
-              <span className="text-sm font-bold text-slate-700">THAMC e-Material</span>
+          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 pb-2.5 backdrop-blur lg:px-5 lg:pt-2.5" style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}>
+            <button onClick={toggleCollapsed} title={collapsed ? "ขยายเมนู" : "ย่อเมนู"} aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
+              className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-transparent text-slate-500 transition hover:bg-brand-50 hover:text-brand-800 lg:flex">
+              {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
+            </button>
+            <button onClick={() => setMobileOpen(true)} aria-label="เปิดเมนู" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-brand-50 text-brand-800 lg:hidden"><Menu className="h-5 w-5" /></button>
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand"><Boxes className="h-4 w-4 text-white" /></div>
+              <span className="truncate text-sm font-bold text-slate-700">THAMC e-Material</span>
             </div>
+            <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>
+            <div className="flex-1" />
+            <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
+            {ThemePicker}
+            <button onClick={() => go("profile")} title="โปรไฟล์" className="hidden cursor-pointer items-center gap-2 rounded-full border-none bg-transparent p-0 pr-1 sm:flex">
+              <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{user.name.charAt(0)}</span>
+              <span className="hidden max-w-[160px] truncate text-[13px] font-semibold text-slate-700 xl:block">{user.name}</span>
+            </button>
           </header>
           <main className="mx-auto w-full max-w-7xl flex-1 p-5 pb-24 sm:p-8 lg:pb-8">{render()}</main>
         </div>
@@ -173,7 +239,7 @@ export default function App() {
             const active = tab === n.id;
             return (
               <button key={n.id} onClick={() => n.id === "__more" ? setMobileOpen(true) : go(n.id as TabId)}
-                className={`flex flex-1 cursor-pointer flex-col items-center gap-0.5 border-none bg-transparent py-2 text-[10px] font-medium transition ${active ? "text-[#5b4df6]" : "text-slate-400"}`}>
+                className={`flex flex-1 cursor-pointer flex-col items-center gap-0.5 border-none bg-transparent py-2 text-[10px] font-medium transition ${active ? "text-brand" : "text-slate-400"}`}>
                 <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.5 : 2} />
                 <span className="leading-tight">{n.label}</span>
               </button>

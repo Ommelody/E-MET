@@ -33,7 +33,7 @@ export default function Profile({ user, onUpdate }: { user: User; onUpdate: (u: 
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="p-6 text-center">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-[#5b4df6] text-2xl font-bold text-white">{user.name.charAt(0)}</div>
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-brand text-2xl font-bold text-white">{user.name.charAt(0)}</div>
           <div className="mt-4 text-lg font-bold text-slate-800">{user.name}</div>
           <div className="font-mono text-xs text-slate-400">{user.username}</div>
           <div className="mt-3 flex justify-center"><Badge bg="#ede9fe" color="#6d28d9">{user.role}</Badge></div>

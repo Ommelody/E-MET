@@ -264,7 +264,7 @@ export default function Reports({ user }: { user: User }) {
                 <div className="flex flex-wrap items-end gap-2">
                   {TIME_PRESETS.map((p) => (
                     <button key={p.label} type="button" onClick={() => { setStartTime(p.s); setEndTime(p.e); }}
-                      className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition ${startTime === p.s && endTime === p.e ? "border-[#5b4df6] bg-[#5b4df6] text-white" : "border-slate-200 bg-white text-slate-600"}`}>{p.label}</button>
+                      className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition ${startTime === p.s && endTime === p.e ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600"}`}>{p.label}</button>
                   ))}
                   <input type="time" className={inputClass + " w-32"} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
                   <input type="time" className={inputClass + " w-32"} value={endTime} onChange={(e) => setEndTime(e.target.value)} />

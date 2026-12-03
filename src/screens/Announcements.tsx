@@ -5,7 +5,7 @@ import { Button, Card, Field, inputClass, Spinner, useToast } from "../ui";
 import type { User } from "../types";
 
 const ACCENTS: Record<string, { bar: string; bg: string; fg: string }> = {
-  indigo: { bar: "#5b4df6", bg: "#eef2ff", fg: "#4338ca" },
+  indigo: { bar: "var(--brand)", bg: "var(--color-brand-50)", fg: "var(--color-brand-700)" },
   amber: { bar: "#f59e0b", bg: "#fffbeb", fg: "#b45309" },
   sky: { bar: "#0ea5e9", bg: "#f0f9ff", fg: "#0369a1" },
   emerald: { bar: "#16a34a", bg: "#f0fdf4", fg: "#15803d" },
@@ -50,7 +50,7 @@ export default function Announcements({ user }: { user: User }) {
     <div className="mx-auto max-w-5xl">
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
-          <h1 className="m-0 flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-800"><Megaphone className="h-6 w-6 text-[#5b4df6]" />ประกาศข่าวสาร</h1>
+          <h1 className="m-0 flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-800"><Megaphone className="h-6 w-6 text-brand" />ประกาศข่าวสาร</h1>
           <p className="mt-1 text-sm text-slate-500">อัปเดตข้อมูลและแจ้งเตือนจากแผนกคลังพัสดุ</p>
         </div>
         {isAdmin && !editing && <Button variant="outline" onClick={startEdit}><Pencil className="h-4 w-4" />แก้ไขประกาศ</Button>}
@@ -105,7 +105,7 @@ export default function Announcements({ user }: { user: User }) {
             </Card>
           );
         })}
-        {editing && <button onClick={addCard} className="flex min-h-[140px] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-400 hover:border-[#5b4df6] hover:text-[#5b4df6]"><Plus className="h-5 w-5" />เพิ่มการ์ดประกาศ</button>}
+        {editing && <button onClick={addCard} className="flex min-h-[140px] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-400 hover:border-brand hover:text-brand"><Plus className="h-5 w-5" />เพิ่มการ์ดประกาศ</button>}
       </div>
 
       {/* Contact block */}

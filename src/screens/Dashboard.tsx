@@ -10,7 +10,7 @@ function Stat({ icon, label, value, accent }: { icon: React.ReactNode; label: st
   return (
     <Card className="p-5">
       <div className="flex items-center gap-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: accent + "1a", color: accent }}>{icon}</div>
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: `color-mix(in srgb, ${accent} 10%, transparent)`, color: accent }}>{icon}</div>
         <div>
           <div className="text-xs font-medium text-slate-500">{label}</div>
           <div className="mt-0.5 text-2xl font-bold text-slate-800">{value}</div>
@@ -41,7 +41,7 @@ export default function Dashboard({ user }: { user: User }) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {isStaff && <Stat icon={<Package className="h-6 w-6" />} label="รายการวัสดุทั้งหมด" value={fmtNumber(data.totalItems)} accent="#5b4df6" />}
+        {isStaff && <Stat icon={<Package className="h-6 w-6" />} label="รายการวัสดุทั้งหมด" value={fmtNumber(data.totalItems)} accent="var(--brand)" />}
         {isStaff && <Stat icon={<Wallet className="h-6 w-6" />} label="มูลค่าคงคลังรวม (บาท)" value={fmtBaht(data.totalValue)} accent="#0ea5e9" />}
         {isStaff && <Stat icon={<AlertTriangle className="h-6 w-6" />} label="วัสดุต่ำกว่าจุดสั่งซื้อ" value={fmtNumber(data.lowStockCount)} accent="#f59e0b" />}
         <Stat icon={<ClipboardList className="h-6 w-6" />} label="ใบเบิกทั้งหมด" value={fmtNumber(data.totalRequisitions)} accent="#8b5cf6" />
