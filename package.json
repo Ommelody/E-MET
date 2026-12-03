@@ -4,11 +4,11 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run build && wrangler dev --port 8788",
+    "dev": "npm run build && wrangler pages dev",
     "dev:ui": "vite",
     "build": "vite build",
-    "preview": "npm run build && wrangler dev --port 8788",
-    "deploy": "npm run build && wrangler deploy",
+    "preview": "npm run build && wrangler pages dev",
+    "deploy": "npm run build && wrangler pages deploy",
     "backup": "node scripts/backup.mjs",
     "clean": "rm -rf dist .wrangler",
     "lint": "tsc --noEmit"

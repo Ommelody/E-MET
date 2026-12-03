@@ -3,7 +3,7 @@ import { config } from "./config";
 
 /**
  * Supabase admin client — ใช้ service_role key จึง "ข้าม RLS" ทั้งหมด
- * ใช้ได้เฉพาะฝั่งเซิร์ฟเวอร์ (Cloudflare Worker) เท่านั้น ห้ามนำ key นี้ไป frontend
+ * ใช้ได้เฉพาะฝั่งเซิร์ฟเวอร์ (Pages Functions) เท่านั้น ห้ามนำ key นี้ไป frontend
  *
  * สร้างแบบ lazy เพราะบน Cloudflare ค่า env จะมีให้อ่านตอนมี request เข้ามาแล้วเท่านั้น
  */

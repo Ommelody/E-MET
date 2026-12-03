@@ -1,18 +1,8 @@
-# Cloudflare Workers + Static Assets
-# - หน้าเว็บ (React) build ไปที่ dist/ แล้วเสิร์ฟเป็น static assets
-# - /api/* รันใน worker/index.ts → server/app.ts
+# Cloudflare Pages — frontend (dist/) + backend (functions/api/[[path]].ts)
 # Secrets (SUPABASE_URL, SUPABASE_SERVICE_KEY) ไม่ใส่ในไฟล์นี้
-# ให้ตั้งที่ Dashboard → Workers & Pages → e-met → Settings → Variables and secrets
+# ให้ตั้งที่ Dashboard → Workers & Pages → <project> → Settings → Variables and Secrets
+# หรือใช้คำสั่ง: npx wrangler pages secret put SUPABASE_SERVICE_KEY
 name = "e-met"
-main = "worker/index.ts"
+pages_build_output_dir = "./dist"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
-
-[assets]
-directory = "./dist"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
-
-[observability]
-enabled = true

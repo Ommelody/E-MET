@@ -1,7 +1,7 @@
 /**
  * อ่านค่าตัวแปรแวดล้อม
- * - บน Cloudflare Workers: มาจาก env (Settings → Variables and secrets) ผ่าน setEnv()
- * - รันในเครื่องด้วย `wrangler dev`: มาจากไฟล์ .dev.vars
+ * - บน Cloudflare Pages: มาจาก context.env (Settings → Variables and Secrets) ผ่าน setEnv()
+ * - รันในเครื่องด้วย `wrangler pages dev`: มาจากไฟล์ .dev.vars
  */
 type EnvRecord = Record<string, unknown>;
 
@@ -20,7 +20,7 @@ function required(name: string): string {
   const v = read(name);
   if (!v) {
     throw new Error(
-      `[config] ขาดตัวแปรแวดล้อม ${name} — ตั้งค่าใน Cloudflare (Workers → Settings → Variables and secrets) หรือไฟล์ .dev.vars ตอนรันในเครื่อง`
+      `[config] ขาดตัวแปรแวดล้อม ${name} — ตั้งค่าใน Cloudflare Pages (Settings → Variables and Secrets) หรือไฟล์ .dev.vars ตอนรันในเครื่อง`
     );
   }
   return v;

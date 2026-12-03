@@ -1,6 +1,6 @@
 /**
  * Router ขนาดเล็กที่มี API หน้าตาเหมือน Express (Router().get/post/put/delete + req/res)
- * แต่ทำงานบน Web standard Request/Response จึงรันได้บน Cloudflare Workers
+ * แต่ทำงานบน Web standard Request/Response จึงรันได้บน Cloudflare Pages Functions
  *
  * รองรับเฉพาะส่วนที่โมดูลใน server/modules ใช้จริง:
  *   req.body, req.query, req.params, req.headers, req.ip
