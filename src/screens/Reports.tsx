@@ -78,7 +78,8 @@ h1{text-align:center;font-size:16px;margin:0 0 2px}.sub{text-align:center;font-s
 table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:4px 5px;vertical-align:top}
 th{background:#eee;font-size:10.5px}thead{display:table-header-group}tr{page-break-inside:avoid}
 td.c{text-align:center}td.r{text-align:right;white-space:nowrap}tfoot td{font-weight:700;background:#f6f6f6}
-.page{page-break-after:always}.page:last-child{page-break-after:auto}
+.page{page-break-after:always}
+.big{font-size:14px}.big h1{font-size:20px}.big .sub{font-size:13px}.big .meta{font-size:14px}.big th{font-size:13.5px;padding:6px;white-space:nowrap}.big td{padding:6px 7px}.big .sign{font-size:14px;margin-top:40px}.page:last-child{page-break-after:auto}
 .sign{margin-top:28px;display:flex;justify-content:space-around;text-align:center;font-size:11px;page-break-inside:avoid}
 .prt{position:fixed;top:8px;right:8px}.prt button{font-family:'Sarabun';padding:8px 14px;border:none;border-radius:6px;cursor:pointer;font-size:13px}
 .b1{background:#1f6b46;color:#fff}.b2{background:#e2e8f0;margin-right:6px}@media print{.prt{display:none}}`;
@@ -200,14 +201,14 @@ export default function Reports({ user }: { user: User }) {
       const list = groups[dep].slice().sort((a, b) => String(a.requisitionId).localeCompare(String(b.requisitionId)));
       const total = list.reduce((s, r) => s + (Number(r.totalValue) || 0), 0);
       const reqCount = new Set(list.map((r) => r.requisitionId)).size;
-      const body = list.map((r, i) => `<tr><td class=c>${i + 1}</td><td>${esc(r.requisitionId)}</td><td class=c style="white-space:nowrap">${esc(fmtDate(r.requisitionDate))}</td><td>${esc(r.requestorName)}</td><td>${esc(r.itemCode)}</td><td>${esc(r.itemName)}</td><td class=r>${fmtNumber(r.dispensedQuantity)}</td><td class=c>${esc(r.unit)}</td><td class=r>${fmtBaht(r.unitPrice)}</td><td class=r>${fmtBaht(r.totalValue)}</td></tr>`).join("");
-      return `<div class="page">
+      const body = list.map((r, i) => `<tr><td class=c>${i + 1}</td><td>${esc(r.requisitionId)}</td><td>${esc(r.itemCode)}</td><td>${esc(r.itemName)}</td><td class=r>${fmtNumber(r.dispensedQuantity)}</td><td class=c>${esc(r.unit)}</td><td class=r>${fmtBaht(r.unitPrice)}</td><td class=r>${fmtBaht(r.totalValue)}</td></tr>`).join("");
+      return `<div class="page big">
       <h1>ใบจ่ายพัสดุ — ${esc(dep)}</h1>
       <div class="sub">THAMC e-Material — ระบบเบิกจ่ายวัสดุและพัสดุคงคลัง</div>
       <div class="meta"><span>ช่วงวันที่ ${thDate(f.startDate) || "-"} ถึง ${thDate(f.endDate) || "-"}</span><span>${reqCount} ใบเบิก · ${list.length} รายการ</span></div>
-      <table><thead><tr><th style="width:4%">ลำดับ</th><th style="width:11%">เลขที่ใบเบิก</th><th style="width:8%">วันที่</th><th style="width:12%">ผู้เบิก</th><th style="width:10%">รหัสพัสดุ</th><th>ชื่อพัสดุ</th><th style="width:7%">จำนวน</th><th style="width:6%">หน่วย</th><th style="width:9%">ราคา/หน่วย</th><th style="width:10%">มูลค่า</th></tr></thead>
+      <table><thead><tr><th style="width:6%">ลำดับ</th><th style="width:14%">เลขที่ใบเบิก</th><th style="width:13%">รหัสพัสดุ</th><th>ชื่อพัสดุ</th><th style="width:8%">จำนวน</th><th style="width:8%">หน่วย</th><th style="width:11%">ราคา/หน่วย</th><th style="width:11%">มูลค่า</th></tr></thead>
       <tbody>${body}</tbody>
-      <tfoot><tr><td colspan="9" class=r>รวมมูลค่าจ่าย</td><td class=r>${fmtBaht(total)}</td></tr></tfoot></table>
+      <tfoot><tr><td colspan="7" class=r>รวมมูลค่าจ่าย</td><td class=r>${fmtBaht(total)}</td></tr></tfoot></table>
       <div class="sign"><div>ลงชื่อ ...............................<br>ผู้จ่ายพัสดุ</div><div>ลงชื่อ ...............................<br>ผู้รับพัสดุ (${esc(dep)})</div><div>ลงชื่อ ...............................<br>ผู้ตรวจสอบ</div></div>
       </div>`;
     }).join("");
