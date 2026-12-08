@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Play, FileSpreadsheet, FolderOpen, Loader2, ChevronLeft, ChevronRight, ArrowLeftRight, TrendingUp, Building2, Zap } from "lucide-react";
+import { Play, Printer, FileSpreadsheet, FolderOpen, Loader2, ChevronLeft, ChevronRight, ArrowLeftRight, TrendingUp, Building2, Zap } from "lucide-react";
 import * as XLSX from "xlsx";
-import { reportsApi } from "../lib/api";
+import { reportsApi, authApi } from "../lib/api";
 import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
 import { Card, Button, inputClass, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
@@ -69,6 +69,35 @@ const TIME_PRESETS = [
   { label: "🌙 หลังเที่ยง", s: "12:00", e: "23:59" },
 ];
 
+
+// ── พิมพ์ / บันทึก PDF ผ่านหน้าต่างพิมพ์ของเบราว์เซอร์ (ฟอนต์ไทย Sarabun) ──
+const esc = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const PRINT_CSS = `*{box-sizing:border-box}body{font-family:'Sarabun',sans-serif;font-size:11px;color:#111;margin:0}
+h1{text-align:center;font-size:16px;margin:0 0 2px}.sub{text-align:center;font-size:11px;color:#555;margin:0 0 10px}
+.meta{display:flex;justify-content:space-between;gap:12px;font-size:11px;margin-bottom:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:4px 5px;vertical-align:top}
+th{background:#eee;font-size:10.5px}thead{display:table-header-group}tr{page-break-inside:avoid}
+td.c{text-align:center}td.r{text-align:right;white-space:nowrap}tfoot td{font-weight:700;background:#f6f6f6}
+.page{page-break-after:always}.page:last-child{page-break-after:auto}
+.sign{margin-top:28px;display:flex;justify-content:space-around;text-align:center;font-size:11px;page-break-inside:avoid}
+.prt{position:fixed;top:8px;right:8px}.prt button{font-family:'Sarabun';padding:8px 14px;border:none;border-radius:6px;cursor:pointer;font-size:13px}
+.b1{background:#1f6b46;color:#fff}.b2{background:#e2e8f0;margin-right:6px}@media print{.prt{display:none}}`;
+
+function openPrintWindow(title: string, orientation: "portrait" | "landscape", bodyHtml: string): boolean {
+  const w = window.open("", "_blank");
+  if (!w) return false;
+  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(title)}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>@page{size:A4 ${orientation};margin:1cm}${PRINT_CSS}</style></head><body>
+  <div class="prt"><button class="b2" onclick="window.close()">ปิด</button><button class="b1" onclick="window.print()">พิมพ์ / บันทึก PDF</button></div>
+  ${bodyHtml}
+  <script>window.onload=function(){var go=function(){setTimeout(function(){window.print();},200);};if(document.fonts&&document.fonts.ready){document.fonts.ready.then(go);}else{go();}};<\/script></body></html>`);
+  w.document.close();
+  return true;
+}
+
+const thDate = (iso: string) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("th-TH", { dateStyle: "medium" }) : "");
+
 export default function Reports({ user }: { user: User }) {
   const toast = useToast();
   const [type, setType] = useState("");
@@ -86,6 +115,11 @@ export default function Reports({ user }: { user: User }) {
   const [page, setPage] = useState(1);
   const pageSize = 12;
   const [quick, setQuick] = useState<any>(null);
+  const [departments, setDepartments] = useState<string[]>([]);
+  // เงื่อนไขที่ใช้ตอนกดสร้างรายงานล่าสุด (ใช้แสดงหัวกระดาษตอนพิมพ์)
+  const [ranFilters, setRanFilters] = useState<any>({});
+
+  useEffect(() => { authApi.departments().then((d) => setDepartments(d || [])).catch(() => setDepartments([])); }, []);
 
   useEffect(() => { reportsApi.quick(30).then(setQuick).catch(() => setQuick(null)); }, []);
 
@@ -107,6 +141,7 @@ export default function Reports({ user }: { user: User }) {
         : { department, startDate, endDate, startTime, endTime };
       const endpoint = type === "stockCount" ? "stockOnhand" : type;
       const data = await reportsApi.run(endpoint, filters);
+      setRanFilters(filters);
       setRaw(data || []);
       setRows((data || []).map((r) => SPEC[type].map(r)));
       setPage(1);
@@ -116,28 +151,68 @@ export default function Reports({ user }: { user: User }) {
 
   const printStockCount = () => {
     if (raw.length === 0) return toast.push({ type: "error", msg: "ไม่มีข้อมูล — กดสร้างรายงานก่อน" });
-    const w = window.open("", "_blank");
-    if (!w) { toast.push({ type: "error", msg: "กรุณาอนุญาตป๊อปอัพ" }); return; }
-    const esc = (s: any) => String(s ?? "").replace(/</g, "&lt;");
     const body = raw.map((r: any, i: number) => `<tr><td class=c>${i + 1}</td><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class=c>${esc(r.location)}</td><td class=c>${esc(r.unit)}</td><td class=r>${fmtNumber(r.quantity)}</td><td></td><td></td><td></td></tr>`).join("");
-    w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบนับสต๊อก</title>
-    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-    <style>@page{size:A4 portrait;margin:1.2cm}*{box-sizing:border-box}body{font-family:'Sarabun',sans-serif;font-size:12px;color:#111;margin:0}
-    h1{text-align:center;font-size:17px;margin:0 0 2px}.sub{text-align:center;font-size:12px;color:#555;margin:0 0 12px}
-    .meta{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px}
-    table{width:100%;border-collapse:collapse}th,td{border:1px solid #333;padding:5px 6px}th{background:#eee;font-size:11px}
-    td.c{text-align:center}td.r{text-align:right}tbody tr{height:26px}
-    .sign{margin-top:26px;display:flex;justify-content:space-around;text-align:center;font-size:12px}
-    .prt{position:fixed;top:8px;right:8px}.prt button{font-family:'Sarabun';padding:8px 14px;border:none;border-radius:6px;cursor:pointer;font-size:13px}
-    .b1{background:#4f46e5;color:#fff}.b2{background:#e2e8f0;margin-right:6px}@media print{.prt{display:none}}</style></head><body>
-    <div class="prt"><button class="b2" onclick="window.close()">ปิด</button><button class="b1" onclick="window.print()">พิมพ์ / PDF</button></div>
+    const ok = openPrintWindow("ใบนับสต๊อก", "portrait", `
     <h1>ใบนับสต๊อกพัสดุ (Stock Count Sheet)</h1>
     <div class="sub">THAMC e-Material — ระบบเบิกจ่ายวัสดุและพัสดุคงคลัง</div>
     <div class="meta"><span>วันที่นับ: ${new Date().toLocaleDateString("th-TH", { dateStyle: "long" })}</span><span>รวม ${raw.length} รายการ</span></div>
-    <table><thead><tr><th style="width:5%">ลำดับ</th><th style="width:13%">รหัส</th><th>ชื่อวัสดุ</th><th style="width:11%">ที่ตั้ง</th><th style="width:8%">หน่วย</th><th style="width:11%">คงเหลือ(ระบบ)</th><th style="width:11%">นับจริง</th><th style="width:10%">ผลต่าง</th><th style="width:12%">หมายเหตุ</th></tr></thead><tbody>${body}</tbody></table>
-    <div class="sign"><div>ลงชื่อ ...............................<br>ผู้นับ</div><div>ลงชื่อ ...............................<br>ผู้ตรวจสอบ</div></div>
-    <script>window.onload=function(){setTimeout(function(){window.print();},400);};<\/script></body></html>`);
-    w.document.close();
+    <table><thead><tr><th style="width:5%">ลำดับ</th><th style="width:13%">รหัส</th><th>ชื่อวัสดุ</th><th style="width:11%">ที่ตั้ง</th><th style="width:8%">หน่วย</th><th style="width:11%">คงเหลือ(ระบบ)</th><th style="width:11%">นับจริง</th><th style="width:10%">ผลต่าง</th><th style="width:12%">หมายเหตุ</th></tr></thead><tbody>${body.replace(/<tr>/g, '<tr style="height:24px">')}</tbody></table>
+    <div class="sign"><div>ลงชื่อ ...............................<br>ผู้นับ</div><div>ลงชื่อ ...............................<br>ผู้ตรวจสอบ</div></div>`);
+    if (!ok) toast.push({ type: "error", msg: "กรุณาอนุญาตป๊อปอัพ" });
+  };
+
+  // หัวกระดาษบอกเงื่อนไขของรายงาน
+  const filterLine = () => {
+    const f = ranFilters || {};
+    const parts: string[] = [];
+    if (meta?.dated) {
+      parts.push(`ช่วงวันที่ ${thDate(f.startDate) || "-"} ${f.startTime || ""} ถึง ${thDate(f.endDate) || "-"} ${f.endTime || ""}`);
+      parts.push(`แผนก: ${f.department ? esc(f.department) : "ทุกแผนก"}`);
+    } else {
+      if (f.category) parts.push(`หมวดหมู่: ${esc(f.category)}`);
+      if (f.location) parts.push(`ที่ตั้ง: ${esc(f.location)}`);
+    }
+    return parts.join(" · ");
+  };
+
+  // พิมพ์ / PDF รายงานทุกประเภท (ทุกแถว ไม่แบ่งหน้าจอ)
+  const printReport = () => {
+    if (!spec || !meta || rows.length === 0) return toast.push({ type: "error", msg: "ไม่มีข้อมูล — กดสร้างรายงานก่อน" });
+    const head = `<tr><th style="width:4%">ลำดับ</th>${spec.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>`;
+    const body = rows.map((cells, i) => `<tr><td class=c>${i + 1}</td>${cells.map((c: any) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
+    const title = meta.name.replace(/^\d+\.\s*/, "");
+    const ok = openPrintWindow(title, "landscape", `
+    <h1>${esc(title)}</h1>
+    <div class="sub">THAMC e-Material — ระบบเบิกจ่ายวัสดุและพัสดุคงคลัง</div>
+    <div class="meta"><span>${filterLine()}</span><span>พิมพ์เมื่อ ${new Date().toLocaleString("th-TH")} · รวม ${rows.length} รายการ</span></div>
+    <table><thead>${head}</thead><tbody>${body}</tbody></table>`);
+    if (!ok) toast.push({ type: "error", msg: "กรุณาอนุญาตป๊อปอัพ" });
+  };
+
+  // ใบจ่ายพัสดุ แยกแผนก — แผนกละหน้า พร้อมยอดรวมและช่องลงชื่อ
+  const printIssueByDepartment = () => {
+    if (type !== "approvedIssued" || raw.length === 0) return toast.push({ type: "error", msg: "ไม่มีข้อมูล — กดสร้างรายงานก่อน" });
+    const groups: Record<string, any[]> = {};
+    raw.forEach((r: any) => (groups[r.department || "(ไม่ระบุแผนก)"] ||= []).push(r));
+    const names = Object.keys(groups).sort((a, b) => a.localeCompare(b, "th"));
+    const f = ranFilters || {};
+    const pages = names.map((dep) => {
+      const list = groups[dep].slice().sort((a, b) => String(a.requisitionId).localeCompare(String(b.requisitionId)));
+      const total = list.reduce((s, r) => s + (Number(r.totalValue) || 0), 0);
+      const reqCount = new Set(list.map((r) => r.requisitionId)).size;
+      const body = list.map((r, i) => `<tr><td class=c>${i + 1}</td><td>${esc(r.requisitionId)}</td><td class=c style="white-space:nowrap">${esc(fmtDate(r.requisitionDate))}</td><td>${esc(r.requestorName)}</td><td>${esc(r.itemCode)}</td><td>${esc(r.itemName)}</td><td class=r>${fmtNumber(r.dispensedQuantity)}</td><td class=c>${esc(r.unit)}</td><td class=r>${fmtBaht(r.unitPrice)}</td><td class=r>${fmtBaht(r.totalValue)}</td></tr>`).join("");
+      return `<div class="page">
+      <h1>ใบจ่ายพัสดุ — ${esc(dep)}</h1>
+      <div class="sub">THAMC e-Material — ระบบเบิกจ่ายวัสดุและพัสดุคงคลัง</div>
+      <div class="meta"><span>ช่วงวันที่ ${thDate(f.startDate) || "-"} ถึง ${thDate(f.endDate) || "-"}</span><span>${reqCount} ใบเบิก · ${list.length} รายการ</span></div>
+      <table><thead><tr><th style="width:4%">ลำดับ</th><th style="width:11%">เลขที่ใบเบิก</th><th style="width:8%">วันที่</th><th style="width:12%">ผู้เบิก</th><th style="width:10%">รหัสพัสดุ</th><th>ชื่อพัสดุ</th><th style="width:7%">จำนวน</th><th style="width:6%">หน่วย</th><th style="width:9%">ราคา/หน่วย</th><th style="width:10%">มูลค่า</th></tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr><td colspan="9" class=r>รวมมูลค่าจ่าย</td><td class=r>${fmtBaht(total)}</td></tr></tfoot></table>
+      <div class="sign"><div>ลงชื่อ ...............................<br>ผู้จ่ายพัสดุ</div><div>ลงชื่อ ...............................<br>ผู้รับพัสดุ (${esc(dep)})</div><div>ลงชื่อ ...............................<br>ผู้ตรวจสอบ</div></div>
+      </div>`;
+    }).join("");
+    const ok = openPrintWindow("ใบจ่ายพัสดุแยกแผนก", "portrait", pages);
+    if (!ok) toast.push({ type: "error", msg: "กรุณาอนุญาตป๊อปอัพ" });
   };
 
   const exportExcel = () => {
@@ -244,7 +319,11 @@ export default function Reports({ user }: { user: User }) {
           {meta && meta.dated && (
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-slate-600">กรองแผนก</span>
-              <input className={inputClass} placeholder="เว้นว่าง = ทุกแผนก" value={department} onChange={(e) => setDepartment(e.target.value)} />
+              <select className={inputClass} value={department} onChange={(e) => setDepartment(e.target.value)}>
+                <option value="">-- ทุกแผนก --</option>
+                {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+                {department && !departments.includes(department) && <option value={department}>{department}</option>}
+              </select>
             </label>
           )}
 
@@ -274,9 +353,12 @@ export default function Reports({ user }: { user: User }) {
           )}
         </div>
 
-        <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4">
+        <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
-          {type === "stockCount" && <Button variant="outline" onClick={printStockCount} disabled={rows.length === 0}><FileSpreadsheet className="h-4 w-4" />พิมพ์ PDF (แนวตั้ง)</Button>}
+          {type === "stockCount"
+            ? <Button variant="outline" onClick={printStockCount} disabled={rows.length === 0}><Printer className="h-4 w-4" />พิมพ์ใบนับ / PDF</Button>
+            : <Button variant="outline" onClick={printReport} disabled={rows.length === 0}><Printer className="h-4 w-4" />พิมพ์ / PDF</Button>}
+          {type === "approvedIssued" && <Button variant="outline" onClick={printIssueByDepartment} disabled={rows.length === 0}><Printer className="h-4 w-4" />พิมพ์ใบจ่ายแยกแผนก</Button>}
           <Button variant="success" onClick={exportExcel} disabled={rows.length === 0}><FileSpreadsheet className="h-4 w-4" />Export Excel</Button>
         </div>
       </Card>
