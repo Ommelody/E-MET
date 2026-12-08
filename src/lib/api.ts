@@ -78,6 +78,10 @@ export const reportsApi = {
   goodIssueSAP: (filters: any) => request<{ rows: any[] }>(`/reports/goodIssueSAP${qs(filters)}`),
 };
 
+export const stockCountApi = {
+  apply: (body: any) => request<any>("/stock-count/apply", { method: "POST", body: JSON.stringify(body) }),
+};
+
 export const movementApi = {
   search: (query: string) => request<any>(`/movement${qs({ query })}`),
 };

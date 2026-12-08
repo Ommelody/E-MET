@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, ArrowDownToLine, ArrowUpFromLine, PackageSearch, Boxes } from "lucide-react";
+import { Search, ArrowDownToLine, ArrowUpFromLine, PackageSearch, Boxes, ClipboardList } from "lucide-react";
 import { movementApi } from "../lib/api";
 import { fmtNumber, fmtDateTime } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
@@ -73,7 +73,9 @@ export default function Movement() {
                         <tr key={i} className="hover:bg-slate-50/50">
                           <td className="px-5 py-2.5 text-slate-500">{fmtDateTime(m.timestamp)}</td>
                           <td className="px-5 py-2.5">
-                            {m.isReceipt ? (
+                            {m.isAdjustment ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700"><ClipboardList className="h-3 w-3" />ปรับยอดตรวจนับ</span>
+                            ) : m.isReceipt ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"><ArrowDownToLine className="h-3 w-3" />รับเข้า</span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700"><ArrowUpFromLine className="h-3 w-3" />จ่ายออก</span>
@@ -82,8 +84,8 @@ export default function Movement() {
                           <td className={`px-5 py-2.5 text-center font-bold ${m.isReceipt ? "text-emerald-600" : "text-rose-600"}`}>{m.quantityChange > 0 ? "+" : ""}{fmtNumber(m.quantityChange)} {m.unit}</td>
                           <td className="px-5 py-2.5">
                             <div className="font-mono text-xs text-slate-600">{m.referenceNo || "-"}</div>
-                            {m.isReceipt
-                              ? <div className="text-[11px] text-slate-400">รับโดย {m.receivedBy || "-"}</div>
+                            {m.isReceipt || m.isAdjustment
+                              ? <div className="text-[11px] text-slate-400">{m.isAdjustment ? "ปรับโดย" : "รับโดย"} {m.receivedBy || "-"}</div>
                               : <div className="text-[11px] text-slate-400">{m.toDepartment ? `→ ${m.toDepartment}` : ""}{m.toRequestor ? ` (${m.toRequestor})` : ""}</div>}
                             {m.notes && <div className="mt-0.5 text-[11px] italic text-slate-400">📝 {m.notes}</div>}
                           </td>

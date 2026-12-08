@@ -12,6 +12,7 @@ import { movementRouter } from "./modules/movement";
 import { purchasingRouter } from "./modules/purchasing";
 import { auditRouter } from "./modules/audit";
 import { chatRouter } from "./modules/chat";
+import { stockCountRouter } from "./modules/stockCount";
 import { Router } from "./lib/router";
 import { envStatus } from "./config";
 
@@ -32,4 +33,5 @@ export const app = new App()
   .use("/api/movement", movementRouter)
   .use("/api/purchasing", purchasingRouter)
   .use("/api/audit", auditRouter)
+  .use("/api/stock-count", stockCountRouter)
   .use("/api/chat", chatRouter);
