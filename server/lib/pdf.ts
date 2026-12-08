@@ -24,6 +24,7 @@ function dateTimeTH(v: any, opts: Intl.DateTimeFormatOptions = {}) {
 
 function baseStyle() {
   return `@import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    @page{size:A4;margin:1.2cm 1.2cm 1.4cm;@bottom-right{content:"หน้า " counter(page) " / " counter(pages);font-family:Sarabun,sans-serif;font-size:10px;color:#444}}
     *{box-sizing:border-box}
     body{font-family:'Sarabun',sans-serif;font-size:10.5pt;margin:24px;color:#1e293b}
     .header{text-align:center;font-size:16pt;font-weight:700;margin-bottom:6px;color:#0f172a}

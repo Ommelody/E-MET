@@ -89,7 +89,7 @@ function openPrintWindow(title: string, orientation: "portrait" | "landscape", b
   if (!w) return false;
   w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-  <style>@page{size:A4 ${orientation};margin:1cm}${PRINT_CSS}</style></head><body>
+  <style>@page{size:A4 ${orientation};margin:1cm 1cm 1.3cm;@bottom-right{content:"หน้า " counter(page) " / " counter(pages);font-family:Sarabun,sans-serif;font-size:10px;color:#444}}${PRINT_CSS}</style></head><body>
   <div class="prt"><button class="b2" onclick="window.close()">ปิด</button><button class="b1" onclick="window.print()">พิมพ์ / บันทึก PDF</button></div>
   ${bodyHtml}
   <script>window.onload=function(){var go=function(){setTimeout(function(){window.print();},200);};if(document.fonts&&document.fonts.ready){document.fonts.ready.then(go);}else{go();}};<\/script></body></html>`);

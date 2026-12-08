@@ -113,7 +113,7 @@ export default function StockCount({ user }: { user: User }) {
     const filt = [category && `หมวด: ${esc(category)}`, location && `ที่ตั้ง: ${esc(location)}`].filter(Boolean).join(" · ");
     w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบนับสต๊อก</title>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-    <style>@page{size:A4 portrait;margin:1.2cm}*{box-sizing:border-box}body{font-family:'Sarabun',sans-serif;font-size:12px;color:#111;margin:0}
+    <style>@page{size:A4 portrait;margin:1.2cm 1.2cm 1.4cm;@bottom-right{content:"หน้า " counter(page) " / " counter(pages);font-family:Sarabun,sans-serif;font-size:10px;color:#444}}*{box-sizing:border-box}body{font-family:'Sarabun',sans-serif;font-size:12px;color:#111;margin:0}
     h1{text-align:center;font-size:17px;margin:0 0 2px}.sub{text-align:center;font-size:12px;color:#555;margin:0 0 12px}
     .meta{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px}
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #333;padding:5px 6px}th{background:#eee;font-size:11px}thead{display:table-header-group}
