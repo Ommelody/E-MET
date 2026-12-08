@@ -303,6 +303,8 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           © 2025 THAMC e-Material System
           <br />
           Finance and Accounting Division
+          <br />
+          พัฒนาโดย SAWARiN
         </div>
       </div>
     </div>

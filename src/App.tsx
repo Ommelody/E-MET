@@ -128,6 +128,7 @@ export default function App() {
         <button onClick={() => { setAndStore(null); setTab("announcements"); }} title={mini ? "ออกจากระบบ" : undefined} className={`mt-1 flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
           <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
         </button>
+        {!mini && <div className="mt-2 text-center text-[10.5px] text-slate-400">พัฒนาโดย SAWARiN</div>}
       </div>
     </div>
   );
