@@ -120,6 +120,8 @@ export const chatApi = {
   inbox: (user: User) => request<any[]>(`/chat/inbox${qs({ username: user.username, role: user.role })}`),
   unread: (user: User) => request<{ total: number }>(`/chat/unread${qs({ username: user.username, role: user.role })}`),
   users: () => request<any[]>("/chat/users"),
+  openGroup: (user: User) =>
+    request<{ id: string }>("/chat/group", { method: "POST", body: JSON.stringify({ username: user.username }) }),
   openDirect: (user: User, other: string) =>
     request<{ id: string }>("/chat/direct", { method: "POST", body: JSON.stringify({ username: user.username, other }) }),
   openRequisition: (user: User, reqId: string) =>

@@ -5,6 +5,7 @@ import { db } from "../supabase";
  * ระบบสนทนาภายในระบบ
  *  - แชทตัวต่อตัว (direct) ระหว่างผู้ใช้ 2 คน
  *  - ห้องสนทนาของใบเบิก (requisition): ผู้เบิก + Admin/Manager/Staff
+ *  - ห้องสนทนาใหญ่ (group): ทุกคนในระบบ มีห้องเดียว
  *
  * ตารางอยู่ใน docs/supabase-chat.sql — ฝั่งหน้าเว็บใช้การดึงข้อมูลเป็นระยะ (polling)
  * เพราะ Pages Functions ไม่เหมาะกับการเปิด connection ค้างไว้
@@ -30,6 +31,7 @@ async function getAccessibleConversation(id: string, username: string, role: str
     .maybeSingle();
   if (error) throw error;
   if (!conv) return null;
+  if (conv.kind === "group") return username ? conv : null;
   if (conv.kind === "direct") {
     return (conv.direct_key as string).split("|").includes(username) ? conv : null;
   }
@@ -67,6 +69,7 @@ async function decorate(rows: any[], username: string) {
       lastSender: r.last_sender,
       unread: Number(r.unread ?? 0),
     };
+    if (r.kind === "group") return { ...base, title: "ห้องสนทนาใหญ่" };
     if (r.kind === "direct") {
       const other = (r.direct_key as string).split("|").find((u) => u !== username) || username;
       const u: any = userMap.get(other);
@@ -111,6 +114,23 @@ chatRouter.get("/users", async (_req, res) => {
   const { data, error } = await db.from("users").select("username,name,department,role").order("name", { ascending: true });
   if (error) return res.status(500).json({ error: error.message });
   res.json(data ?? []);
+});
+
+// ── ห้องสนทนาใหญ่ (ทุกคนในระบบ) ──────────────────────────────
+chatRouter.post("/group", async (req, res) => {
+  const { username } = req.body ?? {};
+  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+  let { data: conv, error } = await db.from("chat_conversations").select("id").eq("kind", "group").limit(1).maybeSingle();
+  if (error) return setupError(res, error);
+  if (!conv) {
+    const ins = await db.from("chat_conversations").insert({ kind: "group" }).select("id").single();
+    if (ins.error) {
+      const again = await db.from("chat_conversations").select("id").eq("kind", "group").limit(1).maybeSingle();
+      if (!again.data) return setupError(res, ins.error);
+      conv = again.data;
+    } else conv = ins.data;
+  }
+  res.json({ id: conv!.id });
 });
 
 // ── เปิด (หรือสร้าง) แชทตัวต่อตัว ─────────────────────────────
