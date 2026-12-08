@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, X, Loader2, MapPin, PackageSearch } from "lucide-react";
+import { Search, X, Loader2, MapPin, PackageSearch, ImageOff, Tag, Ruler, AlertTriangle, Hand, Coins, Clock } from "lucide-react";
 import { inventoryApi } from "./lib/api";
+import { Modal } from "./ui";
+import { fmtBaht, fmtDateTime } from "./lib/format";
 
 interface Hit { id: string; code: string; name: string; unit: string; quantity: number; minQuantity: number; location: string; }
 
@@ -17,6 +19,7 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
   const [open, setOpen] = useState(false); // dropdown ผลลัพธ์
   const [mobileOpen, setMobileOpen] = useState(false); // แถบค้นหาบนมือถือ
   const [active, setActive] = useState(-1);
+  const [detail, setDetail] = useState<Hit | null>(null); // ป็อบอัพรายละเอียด
   const inputRef = useRef<HTMLInputElement>(null);
   const mobileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -72,12 +75,14 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
   useEffect(() => { if (mobileOpen) setTimeout(() => mobileRef.current?.focus(), 30); }, [mobileOpen]);
 
   const close = () => { setOpen(false); setMobileOpen(false); };
+  const openDetail = (h: Hit) => { setOpen(false); setMobileOpen(false); setDetail(h); };
   const clear = () => { setQ(""); setHits([]); };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { if (q) clear(); else { close(); (e.target as HTMLInputElement).blur(); } }
     else if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, hits.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter") { const h = hits[active >= 0 ? active : 0]; if (h) openDetail(h); }
   };
 
   const Results = () => {
@@ -92,8 +97,8 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
           const out = h.quantity <= 0;
           const low = !out && h.minQuantity > 0 && h.quantity <= h.minQuantity;
           return (
-            <li key={h.id} onMouseEnter={() => setActive(i)}
-              className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${active === i ? "bg-brand-50" : ""}`}>
+            <li key={h.id} onMouseEnter={() => setActive(i)} onClick={() => openDetail(h)} role="button" tabIndex={-1} title="ดูรายละเอียด"
+              className={`flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2.5 ${active === i ? "bg-brand-50" : ""}`}>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-slate-600">{h.code}</span>
@@ -170,6 +175,90 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
         </div>,
         document.body
       )}
+
+      {detail && createPortal(
+        <ItemDetail hit={detail} onClose={() => setDetail(null)} onOpenInventory={onOpenInventory ? () => { setDetail(null); onOpenInventory(); } : undefined} />,
+        document.body
+      )}
     </>
+  );
+}
+
+interface Detail extends Hit { category: string; maxIssueQuantity: number | null; unitPrice: number; updatedAt: string | null; imageUrl: string | null; }
+
+/** ป็อบอัพรายละเอียดวัสดุ: แสดงข้อมูลจากผลค้นหาทันที แล้วโหลดส่วนที่เหลือ (รูป หมวด ราคา ฯลฯ) */
+function ItemDetail({ hit, onClose, onOpenInventory }: { hit: Hit; onClose: () => void; onOpenInventory?: () => void }) {
+  const [d, setD] = useState<Detail | null>(null);
+  const [err, setErr] = useState("");
+  const [imgOk, setImgOk] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    inventoryApi.get(hit.id).then((x) => alive && setD(x)).catch((e) => alive && setErr(e?.message || "โหลดรายละเอียดไม่สำเร็จ"));
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => { alive = false; window.removeEventListener("keydown", onKey); };
+  }, [hit.id]);
+
+  const it = { ...hit, ...(d || {}) } as Partial<Detail> & Hit;
+  const out = it.quantity <= 0;
+  const low = !out && it.minQuantity > 0 && it.quantity <= it.minQuantity;
+  const status = out ? { t: "หมด", c: "bg-rose-50 text-rose-700" } : low ? { t: "ใกล้หมด", c: "bg-amber-50 text-amber-700" } : { t: "พร้อมเบิก", c: "bg-brand-50 text-brand-800" };
+  const loadingVal = <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-100 align-middle" />;
+  const v = (x: any) => (d ? x : err ? "-" : loadingVal);
+
+  const Row = ({ icon: Icon, label, value }: { icon: any; label: string; value: any }) => (
+    <div className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2.5">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+      <div className="min-w-0">
+        <div className="text-[11px] text-slate-400">{label}</div>
+        <div className="break-words text-[13.5px] font-medium text-slate-700">{value}</div>
+      </div>
+    </div>
+  );
+
+  return (
+    <Modal open onClose={onClose} title="รายละเอียดวัสดุ" width="max-w-xl">
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <div className="flex h-28 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-100 bg-slate-50 sm:h-32 sm:w-32">
+          {d?.imageUrl && imgOk
+            ? <img src={d.imageUrl} alt={it.name} onError={() => setImgOk(false)} className="h-full w-full object-contain" />
+            : !d && !err ? <Loader2 className="h-5 w-5 animate-spin text-slate-300" />
+            : <div className="flex flex-col items-center gap-1 text-[11px] text-slate-400"><ImageOff className="h-6 w-6" />ไม่มีรูป</div>}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-slate-600">{it.code}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${status.c}`}>{status.t}</span>
+          </div>
+          <div className="mt-1.5 text-[15.5px] font-semibold leading-snug text-slate-800">{it.name}</div>
+          <div className="mt-3 flex items-end gap-1.5">
+            <span className={`text-3xl font-bold tabular-nums leading-none ${out ? "text-rose-600" : low ? "text-amber-600" : "text-brand-800"}`}>{it.quantity.toLocaleString("th-TH")}</span>
+            <span className="pb-0.5 text-sm text-slate-500">{it.unit || ""} คงเหลือ</span>
+          </div>
+        </div>
+      </div>
+
+      {err && <div className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{err}</div>}
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Row icon={MapPin} label="ที่จัดเก็บ" value={it.location || "-"} />
+        <Row icon={Tag} label="หมวดหมู่" value={v(it.category || "-")} />
+        <Row icon={Ruler} label="หน่วยนับ" value={it.unit || "-"} />
+        <Row icon={AlertTriangle} label="จุดสั่งซื้อ (ขั้นต่ำ)" value={`${(it.minQuantity ?? 0).toLocaleString("th-TH")} ${it.unit || ""}`} />
+        <Row icon={Hand} label="เบิกสูงสุด/ครั้ง" value={v(it.maxIssueQuantity == null ? "ไม่จำกัด" : `${it.maxIssueQuantity.toLocaleString("th-TH")} ${it.unit || ""}`)} />
+        <Row icon={Coins} label="ราคา/หน่วย · มูลค่าคงเหลือ" value={v(`${fmtBaht(it.unitPrice ?? 0)} · ${fmtBaht((it.unitPrice ?? 0) * it.quantity)} บาท`)} />
+        <Row icon={Clock} label="แก้ไขข้อมูลล่าสุด" value={v(it.updatedAt ? fmtDateTime(it.updatedAt) : "-")} />
+      </div>
+
+      <div className="mt-5 flex justify-end gap-2">
+        {onOpenInventory && (
+          <button onClick={onOpenInventory} className="flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
+            <PackageSearch className="h-4 w-4" />ไปหน้าคลังพัสดุ
+          </button>
+        )}
+        <button onClick={onClose} className="cursor-pointer rounded-[10px] border-none bg-brand px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">ปิด</button>
+      </div>
+    </Modal>
   );
 }

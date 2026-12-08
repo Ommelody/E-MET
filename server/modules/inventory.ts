@@ -61,6 +61,36 @@ inventoryRouter.get("/search", async (req, res) => {
   );
 });
 
+// ── รายละเอียดวัสดุรายตัว (ป็อบอัพจากช่องค้นหาด่วน) ─────────────
+inventoryRouter.get("/:id", async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^\d+$/.test(id)) return res.status(400).json({ error: "รหัสไม่ถูกต้อง" });
+  const { data: it, error } = await db
+    .from("inventory")
+    .select(
+      "id,code,name,category,unit,quantity,min_quantity,max_issue_quantity,unit_price,location,updated_at,catalog(image_path)"
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return res.status(500).json({ error: error.message });
+  if (!it) return res.status(404).json({ error: "ไม่พบวัสดุ" });
+  const cat: any = Array.isArray((it as any).catalog) ? (it as any).catalog[0] : (it as any).catalog;
+  res.json({
+    id: it.id.toString(),
+    code: it.code,
+    name: it.name,
+    category: it.category || "",
+    unit: it.unit || "",
+    quantity: it.quantity ?? 0,
+    minQuantity: it.min_quantity ?? 0,
+    maxIssueQuantity: it.max_issue_quantity,
+    unitPrice: it.unit_price ?? 0,
+    location: it.location || "",
+    updatedAt: it.updated_at,
+    imageUrl: cat?.image_path ? getPublicUrl("catalog-images", cat.image_path) : null,
+  });
+});
+
 // ── เพิ่มวัสดุ ─────────────────────────────────────────────────
 inventoryRouter.post("/", async (req, res) => {
   const b = req.body ?? {};
