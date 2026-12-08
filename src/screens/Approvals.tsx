@@ -93,7 +93,7 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
         approvalDecision: decision, notes: note || (decision === "Approved" ? "อนุมัติเป็นชุด" : "ปฏิเสธเป็นชุด"),
         customDraftItems,
       });
-      if (res.success) { toast.push({ type: "success", msg: `ดำเนินการ ${res.processedCount} ใบสำเร็จ` }); setNote(""); load(); }
+      if (res.success) { toast.push({ type: "success", msg: `ดำเนินการ ${res.processedCount} ใบสำเร็จ` }); setNote(""); load(); window.dispatchEvent(new Event("emet:badges-refresh")); }
       else toast.push({ type: "error", msg: res.message });
     } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
     finally { setProcessing(false); }

@@ -1,0 +1,59 @@
+import { Router } from "../lib/router";
+import { db } from "../supabase";
+
+/**
+ * ตัวเลขแจ้งเตือนบนเมนู (sidebar / เมนูมือถือ)
+ * ใช้ count แบบ head (ไม่ดึงแถว) เพื่อให้เบาพอสำหรับ Workers Free (10ms CPU)
+ *
+ * query: username, role
+ *        since  = ISO เวลาที่ผู้ใช้เปิดหน้า "ประวัติใบเบิก" ล่าสุด (นับใบเบิกของตัวเองที่มีความคืบหน้าหลังจากนั้น)
+ *        stock  = "1" ให้นับวัสดุต่ำกว่าขั้นต่ำด้วย (ดึงไม่ถี่ เพราะต้องอ่านทั้งตาราง)
+ */
+export const badgesRouter = Router();
+
+const STAFF_ROLES = ["Admin", "Manager", "Staff"];
+
+async function countReq(build: (q: any) => any): Promise<number> {
+  const { count, error } = await build(db.from("requisitions").select("id", { count: "exact", head: true }));
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
+badgesRouter.get("/", async (req, res) => {
+  try {
+    const { username = "", role = "", since = "", stock = "" } = req.query as any;
+    if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+    const canManager = role === "Admin" || role === "Manager";
+    const isStaff = STAFF_ROLES.includes(role);
+    const sinceOk = since && !isNaN(Date.parse(since));
+
+    const [manager, stockPending, myUpdates, lowStock] = await Promise.all([
+      canManager ? countReq((q) => q.eq("status", "Pending Manager Approval")) : 0,
+      isStaff ? countReq((q) => q.eq("status", "Pending Stock Approval")) : 0,
+      // ใบเบิกของฉันที่สถานะเปลี่ยน (อนุมัติ / จ่าย / ปฏิเสธ) หลังเปิดดูประวัติครั้งล่าสุด
+      sinceOk
+        ? countReq((q) => q.eq("requested_by", username).neq("status", "Pending Manager Approval").gt("updated_at", new Date(since).toISOString()))
+        : 0,
+      isStaff && stock === "1" ? countLowStock() : null,
+    ]);
+
+    res.json({
+      approvals: { manager, stock: stockPending, total: manager + stockPending },
+      history: myUpdates,
+      ...(lowStock == null ? {} : { lowStock }),
+    });
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// วัสดุที่คงเหลือ <= จุดสั่งซื้อขั้นต่ำ (นิยามเดียวกับแดชบอร์ด) — PostgREST เทียบ 2 คอลัมน์ไม่ได้ จึงดึงเฉพาะ 2 คอลัมน์มานับ
+async function countLowStock(): Promise<number> {
+  let n = 0;
+  const size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await db.from("inventory").select("quantity,min_quantity").order("id").range(from, from + size - 1);
+    if (error) throw new Error(error.message);
+    (data ?? []).forEach((i: any) => { if ((i.quantity || 0) <= (i.min_quantity || 0)) n++; });
+    if (!data || data.length < size) break;
+  }
+  return n;
+}

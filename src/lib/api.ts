@@ -116,6 +116,12 @@ export const adminApi = {
     request<any>(`/admin/departments/${id}${qs({ actorRole: actor.role })}`, { method: "DELETE" }),
 };
 
+export interface MenuBadges { approvals: { manager: number; stock: number; total: number }; history: number; lowStock?: number }
+export const badgesApi = {
+  get: (user: User, since?: string, stock?: boolean) =>
+    request<MenuBadges>(`/badges${qs({ username: user.username, role: user.role, since, stock: stock ? "1" : undefined })}`),
+};
+
 export const chatApi = {
   inbox: (user: User) => request<any[]>(`/chat/inbox${qs({ username: user.username, role: user.role })}`),
   unread: (user: User) => request<{ total: number }>(`/chat/unread${qs({ username: user.username, role: user.role })}`),

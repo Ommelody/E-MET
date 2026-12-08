@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
@@ -22,7 +22,7 @@ import Admin from "./screens/Admin";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
-import { chatApi } from "./lib/api";
+import { chatApi, badgesApi, type MenuBadges } from "./lib/api";
 import { ToastProvider, AppLogo } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
@@ -88,6 +88,8 @@ export default function App() {
   const { prefs, setTheme, setFont } = useTheme();
   const [chatUnread, setChatUnread] = useState(0);
   const [chatTarget, setChatTarget] = useState<ChatTarget>(null);
+  const [badges, setBadges] = useState<MenuBadges | null>(null);
+  const lowStockAt = useRef(0);
   const toggleCollapsed = () => setCollapsed((c) => { try { localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1"); } catch { /* ignore */ } return !c; });
 
   const setAndStore = (u: User | null) => {
@@ -125,6 +127,32 @@ export default function App() {
     return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", load); };
   }, [user?.username, tab]);
 
+  // ตัวเลขบนเมนูอื่น ๆ: ใบเบิกรออนุมัติ/รอจ่าย, ใบเบิกของฉันที่มีความคืบหน้า, วัสดุต่ำกว่าขั้นต่ำ
+  // ดึงทุก 30 วินาที เฉพาะตอนเปิดแท็บอยู่ (วัสดุต่ำกว่าขั้นต่ำดึงทุก 5 นาที เพราะต้องอ่านทั้งตาราง)
+  useEffect(() => {
+    if (!user) return;
+    const seenKey = `thamc_history_seen_${user.username}`;
+    // เปิดหน้าประวัติ = ถือว่าเห็นความคืบหน้าแล้ว / ครั้งแรกเริ่มนับจากตอนนี้
+    if (tab === "history" || !localStorage.getItem(seenKey)) {
+      try { localStorage.setItem(seenKey, new Date().toISOString()); } catch { /* ignore */ }
+    }
+    const staff = ["Admin", "Manager", "Staff"].includes(user.role);
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      const wantStock = staff && Date.now() - lowStockAt.current > 5 * 60_000;
+      badgesApi.get(user, localStorage.getItem(seenKey) || undefined, wantStock).then((r) => {
+        if (wantStock) lowStockAt.current = Date.now();
+        setBadges((prev) => ({ ...r, lowStock: r.lowStock ?? prev?.lowStock }));
+      }).catch(() => {});
+    };
+    load();
+    const t = window.setInterval(load, 30_000);
+    const onRefresh = () => { lowStockAt.current = 0; load(); };
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("emet:badges-refresh", onRefresh);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", load); window.removeEventListener("emet:badges-refresh", onRefresh); };
+  }, [user?.username, user?.role, tab]);
+
   // ชื่อแท็บเบราว์เซอร์ตามหน้า
   useEffect(() => {
     const label = tab === "profile" ? "โปรไฟล์" : NAV.find((n) => n.id === tab)?.label;
@@ -136,9 +164,23 @@ export default function App() {
 
   const go = (t: TabId) => { setTab(t); setMobileOpen(false); };
   const openReqChat = (reqId: string) => { setChatTarget({ kind: "requisition", id: reqId }); go("chat"); };
-  const unreadBadge = (cls = "") => chatUnread > 0 && (
-    <span className={`flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ${cls}`}>{chatUnread > 99 ? "99+" : chatUnread}</span>
+  const countBadge = (n: number, cls = "", tone = "bg-rose-500", title?: string) => n > 0 && (
+    <span title={title} className={`flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white ${tone} ${cls}`}>{n > 99 ? "99+" : n}</span>
   );
+  const unreadBadge = (cls = "") => countBadge(chatUnread, cls);
+  // ตัวเลขของแต่ละเมนู (สีแดง = มีงานต้องทำ / สีส้ม = แจ้งเตือนสต๊อก)
+  const navBadge = (id: string): { n: number; tone?: string; title?: string } => {
+    if (id === "chat") return { n: tab === "chat" ? 0 : chatUnread, title: `ข้อความยังไม่อ่าน ${chatUnread}` };
+    if (!badges) return { n: 0 };
+    if (id === "approvals") {
+      const a = badges.approvals;
+      const parts = [a.manager > 0 && `รออนุมัติ ${a.manager}`, a.stock > 0 && `รอจ่าย ${a.stock}`].filter(Boolean).join(" · ");
+      return { n: a.total, title: parts ? `ใบเบิก ${parts}` : undefined };
+    }
+    if (id === "history") return { n: tab === "history" ? 0 : badges.history, title: `ใบเบิกของคุณมีความคืบหน้า ${badges.history} ใบ` };
+    if (id === "inventory") return { n: badges.lowStock || 0, tone: "bg-amber-500", title: `วัสดุต่ำกว่าจุดสั่งซื้อขั้นต่ำ ${badges.lowStock || 0} รายการ` };
+    return { n: 0 };
+  };
 
   // เมนูล่างมือถือ: 4 เมนูหลักตามสิทธิ์ + ปุ่ม "เพิ่มเติม" เปิด drawer
   const bottomPriority = ["announcements", "requisition", "history", "approvals", "inventory"];
@@ -147,6 +189,9 @@ export default function App() {
     .filter(Boolean)
     .slice(0, 4) as typeof NAV;
   const bottomNav = [...bottomMain, { id: "__more", label: "เพิ่มเติม", icon: Menu } as any];
+  // ปุ่ม "เพิ่มเติม" รวมตัวเลขของเมนูที่ไม่ได้อยู่บนแถบล่าง (ยกเว้นแชท ซึ่งมีไอคอนบนแถบหัวอยู่แล้ว)
+  const hiddenBadges = visibleNav.filter((n) => n.id !== "chat" && !bottomMain.some((m) => m.id === n.id)).map((n) => navBadge(n.id));
+  const moreBadge = { n: hiddenBadges.reduce((s, x) => s + x.n, 0), tone: hiddenBadges.some((x) => x.n > 0 && !x.tone) ? undefined : "bg-amber-500" };
 
   // mini = ย่อเหลือแต่ไอคอน (เฉพาะจอใหญ่) ส่วนใน drawer มือถือแสดงเต็มเสมอ
   const Sidebar = ({ mini }: { mini: boolean }) => (
@@ -169,11 +214,12 @@ export default function App() {
               {visibleNav.filter((n) => n.group === g).map((n) => {
                 const Icon = n.icon;
                 const active = tab === n.id;
+                const b = navBadge(n.id);
                 return (
-                  <button key={n.id} onClick={() => go(n.id)} title={mini ? n.label : undefined}
+                  <button key={n.id} onClick={() => go(n.id)} title={mini ? (b.n > 0 && b.title ? `${n.label} (${b.title})` : n.label) : undefined}
                     className={`flex w-full cursor-pointer items-center gap-3 whitespace-nowrap rounded-[11px] border-none py-2.5 text-left text-sm font-medium transition ${mini ? "justify-center px-0" : "px-3"} ${active ? "bg-brand text-white shadow-[0_8px_18px_-10px_var(--brand)]" : "bg-transparent text-slate-700 hover:bg-brand-50 hover:text-brand-800"}`}>
-                    <span className="relative flex shrink-0"><Icon className="h-[18px] w-[18px] shrink-0" />{n.id === "chat" && mini && unreadBadge("absolute -right-2.5 -top-2")}</span>{!mini && n.label}
-                    {n.id === "chat" && !mini && unreadBadge("ml-auto")}
+                    <span className="relative flex shrink-0"><Icon className="h-[18px] w-[18px] shrink-0" />{mini && countBadge(b.n, "absolute -right-2.5 -top-2", b.tone)}</span>{!mini && n.label}
+                    {!mini && countBadge(b.n, `ml-auto ${active ? "ring-2 ring-white/70" : ""}`, b.tone, b.title)}
                   </button>
                 );
               })}
@@ -303,10 +349,11 @@ export default function App() {
           {bottomNav.map((n) => {
             const Icon = n.icon;
             const active = tab === n.id;
+            const b = n.id === "__more" ? moreBadge : navBadge(n.id);
             return (
               <button key={n.id} onClick={() => n.id === "__more" ? setMobileOpen(true) : go(n.id as TabId)}
                 className={`flex flex-1 cursor-pointer flex-col items-center gap-0.5 border-none bg-transparent py-2 text-[10px] font-medium transition ${active ? "text-brand" : "text-slate-400"}`}>
-                <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.5 : 2} />
+                <span className="relative flex"><Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.5 : 2} />{countBadge(b.n, "absolute -right-2.5 -top-1.5 ring-2 ring-white", b.tone)}</span>
                 <span className="leading-tight">{n.label}</span>
               </button>
             );
