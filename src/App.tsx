@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, Palette, Check, CalendarDays,
+  PanelLeftClose, PanelLeftOpen, Palette, Check, CalendarDays, MessageCircle,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -19,6 +19,8 @@ import GoodsReceipt from "./screens/GoodsReceipt";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import Profile from "./screens/Profile";
+import Chat, { type ChatTarget } from "./screens/Chat";
+import { chatApi } from "./lib/api";
 import { ToastProvider, AppLogo } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
@@ -26,13 +28,14 @@ import type { User } from "./types";
 const STORAGE_KEY = "thamc_user";
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
-type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "profile";
+type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "profile" | "chat";
 
 interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
 
 const NAV: NavItem[] = [
   { id: "announcements", label: "ประกาศข่าวสาร", icon: Megaphone, group: "ภาพรวม" },
   { id: "dashboard", label: "แดชบอร์ด", icon: LayoutDashboard, group: "ภาพรวม" },
+  { id: "chat", label: "สนทนา", icon: MessageCircle, group: "ภาพรวม" },
   { id: "requisition", label: "สร้างใบเบิก", icon: FilePlus2, group: "งานเบิกจ่าย" },
   { id: "history", label: "ประวัติใบเบิก", icon: HistoryIcon, group: "งานเบิกจ่าย" },
   { id: "approvals", label: "อนุมัติใบเบิก", icon: ClipboardCheck, roles: ["Admin", "Manager", "Staff"], group: "งานเบิกจ่าย" },
@@ -80,6 +83,8 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
   const { prefs, setTheme, setFont } = useTheme();
+  const [chatUnread, setChatUnread] = useState(0);
+  const [chatTarget, setChatTarget] = useState<ChatTarget>(null);
   const toggleCollapsed = () => setCollapsed((c) => { try { localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1"); } catch { /* ignore */ } return !c; });
 
   const setAndStore = (u: User | null) => {
@@ -107,6 +112,16 @@ export default function App() {
     else if (window.location.pathname !== pathOf(tab)) window.history.replaceState(null, "", pathOf(tab));
   }, [user, tab]);
 
+  // ตัวเลขข้อความแชทที่ยังไม่อ่าน (ดึงทุก 30 วินาที เฉพาะตอนเปิดแท็บอยู่ / หน้าแชทอัปเดตเองถี่กว่า)
+  useEffect(() => {
+    if (!user || tab === "chat") return;
+    const load = () => { if (document.visibilityState === "visible") chatApi.unread(user).then((r) => setChatUnread(r.total || 0)).catch(() => {}); };
+    load();
+    const t = window.setInterval(load, 30_000);
+    document.addEventListener("visibilitychange", load);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", load); };
+  }, [user?.username, tab]);
+
   // ชื่อแท็บเบราว์เซอร์ตามหน้า
   useEffect(() => {
     const label = tab === "profile" ? "โปรไฟล์" : NAV.find((n) => n.id === tab)?.label;
@@ -117,6 +132,10 @@ export default function App() {
   if (!user) return <ToastProvider><Login onLogin={(u) => { setAndStore(u); setTab(tabFromPath(window.location.pathname) || DEFAULT_TAB, true); }} /></ToastProvider>;
 
   const go = (t: TabId) => { setTab(t); setMobileOpen(false); };
+  const openReqChat = (reqId: string) => { setChatTarget({ kind: "requisition", id: reqId }); go("chat"); };
+  const unreadBadge = (cls = "") => chatUnread > 0 && (
+    <span className={`flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ${cls}`}>{chatUnread > 99 ? "99+" : chatUnread}</span>
+  );
 
   // เมนูล่างมือถือ: 4 เมนูหลักตามสิทธิ์ + ปุ่ม "เพิ่มเติม" เปิด drawer
   const bottomPriority = ["announcements", "requisition", "history", "approvals", "inventory"];
@@ -150,7 +169,8 @@ export default function App() {
                 return (
                   <button key={n.id} onClick={() => go(n.id)} title={mini ? n.label : undefined}
                     className={`flex w-full cursor-pointer items-center gap-3 whitespace-nowrap rounded-[11px] border-none py-2.5 text-left text-sm font-medium transition ${mini ? "justify-center px-0" : "px-3"} ${active ? "bg-brand text-white shadow-[0_8px_18px_-10px_var(--brand)]" : "bg-transparent text-slate-700 hover:bg-brand-50 hover:text-brand-800"}`}>
-                    <Icon className="h-[18px] w-[18px] shrink-0" />{!mini && n.label}
+                    <span className="relative flex shrink-0"><Icon className="h-[18px] w-[18px] shrink-0" />{n.id === "chat" && mini && unreadBadge("absolute -right-2.5 -top-2")}</span>{!mini && n.label}
+                    {n.id === "chat" && !mini && unreadBadge("ml-auto")}
                   </button>
                 );
               })}
@@ -216,8 +236,9 @@ export default function App() {
       case "dashboard": return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
       case "inventory": return <Inventory user={user} />;
       case "requisition": return <Requisition user={user} onDone={() => setTab("history")} />;
-      case "history": return <History user={user} />;
-      case "approvals": return <Approvals user={user} />;
+      case "history": return <History user={user} onChat={openReqChat} />;
+      case "approvals": return <Approvals user={user} onChat={openReqChat} />;
+      case "chat": return <Chat user={user} target={chatTarget} onTargetHandled={() => setChatTarget(null)} onUnreadChange={setChatUnread} />;
       case "goods-receipt": return <GoodsReceipt user={user} />;
       case "movement": return <Movement />;
       case "reports": return <Reports user={user} />;
@@ -259,6 +280,11 @@ export default function App() {
             <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>
             <div className="flex-1" />
             <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
+            <button onClick={() => go("chat")} title="สนทนา" aria-label="สนทนา"
+              className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none transition ${tab === "chat" ? "bg-brand-50 text-brand-800" : "bg-transparent text-slate-500 hover:bg-brand-50 hover:text-brand-800"}`}>
+              <MessageCircle className="h-[18px] w-[18px]" />
+              {unreadBadge("absolute -right-0.5 -top-0.5 ring-2 ring-white")}
+            </button>
             {ThemePicker}
             <button onClick={() => go("profile")} title="โปรไฟล์" className="flex shrink-0 cursor-pointer items-center gap-2 rounded-full border-none bg-transparent p-0 pr-1">
               <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{user.name.charAt(0)}</span>
