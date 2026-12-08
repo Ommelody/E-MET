@@ -241,7 +241,7 @@ export default function App() {
   const today = new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
 
   const ThemePicker = (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button onClick={() => setThemeOpen((o) => !o)} title="เลือกธีมสี" aria-label="เลือกธีมสี"
         className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] border-none bg-transparent text-slate-500 transition hover:bg-brand-50 hover:text-brand-800">
         <Palette className="h-[18px] w-[18px]" />
@@ -317,18 +317,18 @@ export default function App() {
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 pb-2.5 backdrop-blur lg:px-5 lg:pt-2.5" style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}>
+          <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200/80 bg-white px-3 sm:gap-3 pb-2.5 sm:px-4 lg:px-5 lg:pt-2.5" style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}>
             <button onClick={toggleCollapsed} title={collapsed ? "ขยายเมนู" : "ย่อเมนู"} aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
               className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-transparent text-slate-500 transition hover:bg-brand-50 hover:text-brand-800 lg:flex">
               {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
             </button>
             <button onClick={() => setMobileOpen(true)} aria-label="เปิดเมนู" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-brand-50 text-brand-800 lg:hidden"><Menu className="h-5 w-5" /></button>
-            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+            <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none lg:hidden">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand"><AppLogo className="h-5 w-5" /></div>
-              <span className="truncate text-sm font-bold text-slate-700">THAMC e-Material</span>
+              <span className="min-w-0 truncate text-sm font-bold text-slate-700"><span className="hidden min-[400px]:inline">THAMC </span>e-Material</span>
             </div>
             <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>
-            <div className="flex min-w-0 flex-1 justify-end px-1 md:justify-center lg:px-4"><QuickSearch onOpenInventory={() => go("inventory")} /></div>
+            <div className="flex shrink-0 justify-end md:min-w-0 md:flex-1 md:shrink md:justify-center md:px-1 lg:px-4"><QuickSearch onOpenInventory={() => go("inventory")} /></div>
             <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
             <button onClick={() => go("chat")} title="สนทนา" aria-label="สนทนา"
               className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none transition ${tab === "chat" ? "bg-brand-50 text-brand-800" : "bg-transparent text-slate-500 hover:bg-brand-50 hover:text-brand-800"}`}>
@@ -345,16 +345,16 @@ export default function App() {
         </div>
 
         {/* Bottom nav (mobile) */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-slate-200 bg-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
           {bottomNav.map((n) => {
             const Icon = n.icon;
             const active = tab === n.id;
             const b = n.id === "__more" ? moreBadge : navBadge(n.id);
             return (
               <button key={n.id} onClick={() => n.id === "__more" ? setMobileOpen(true) : go(n.id as TabId)}
-                className={`flex flex-1 cursor-pointer flex-col items-center gap-0.5 border-none bg-transparent py-2 text-[10px] font-medium transition ${active ? "text-brand" : "text-slate-400"}`}>
+                className={`flex min-w-0 flex-1 cursor-pointer flex-col items-center gap-0.5 border-none bg-transparent py-2 text-[10px] font-medium transition ${active ? "text-brand" : "text-slate-400"}`}>
                 <span className="relative flex"><Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.5 : 2} />{countBadge(b.n, "absolute -right-2.5 -top-1.5 ring-2 ring-white", b.tone)}</span>
-                <span className="leading-tight">{n.label}</span>
+                <span className="max-w-full truncate whitespace-nowrap px-0.5 leading-tight">{n.label}</span>
               </button>
             );
           })}
