@@ -121,12 +121,12 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
         </div>
       </div>
 
-      <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="เลือกวัสดุ" width="max-w-2xl">
+      <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="เลือกวัสดุ" width="max-w-5xl">
         <div className="relative mb-4">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input autoFocus className={inputClass + " pl-9"} placeholder="ค้นหาชื่อ / รหัสวัสดุ" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <div className="max-h-80 overflow-y-auto">
+        <div className="max-h-[calc(100dvh-13rem)] overflow-y-auto sm:max-h-[calc(100dvh-16rem)]">
           {available.length === 0 ? <EmptyState title="ไม่พบวัสดุ" /> : (
             <div className="flex flex-col divide-y divide-slate-50">
               {available.slice(0, 50).map((it) => (
