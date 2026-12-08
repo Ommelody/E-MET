@@ -19,6 +19,7 @@ import GoodsReceipt from "./screens/GoodsReceipt";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import Profile from "./screens/Profile";
+import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
 import { chatApi } from "./lib/api";
 import { ToastProvider, AppLogo } from "./ui";
@@ -278,7 +279,7 @@ export default function App() {
               <span className="truncate text-sm font-bold text-slate-700">THAMC e-Material</span>
             </div>
             <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>
-            <div className="flex-1" />
+            <div className="flex min-w-0 flex-1 justify-end px-1 md:justify-center lg:px-4"><QuickSearch onOpenInventory={() => go("inventory")} /></div>
             <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
             <button onClick={() => go("chat")} title="สนทนา" aria-label="สนทนา"
               className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none transition ${tab === "chat" ? "bg-brand-50 text-brand-800" : "bg-transparent text-slate-500 hover:bg-brand-50 hover:text-brand-800"}`}>
