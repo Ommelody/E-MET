@@ -1,5 +1,6 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
+import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
 
 export const movementRouter = Router();
 
@@ -41,8 +42,9 @@ movementRouter.get("/", async (req, res) => {
       (byItem[l.item_id] ||= []).push({
         transactionId: l.transaction_id,
         timestamp: l.timestamp,
-        type: l.type, // "Goods Receipt" | "Requisition Issue"
-        isReceipt: l.type === "Goods Receipt",
+        type: l.type, // "Goods Receipt" | "Requisition Issue" | "Stock Count Adjustment"
+        isReceipt: isInbound(l),
+        isAdjustment: l.type === STOCK_COUNT_TYPE,
         referenceNo: l.reference_no,
         quantityChange: l.quantity_change,
         unit: l.unit,
