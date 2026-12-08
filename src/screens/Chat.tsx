@@ -5,7 +5,7 @@ import { statusLabel, STATUS_STYLES } from "../lib/format";
 import { Badge, Modal, inputClass, useToast } from "../ui";
 import type { User } from "../types";
 
-export type ChatTarget = { kind: "requisition"; id: string } | { kind: "direct"; username: string } | null;
+export type ChatTarget = { kind: "requisition"; id: string } | { kind: "direct"; username: string } | { kind: "group" } | null;
 
 const INBOX_POLL_MS = 10_000;
 const MESSAGES_POLL_MS = 4_000;
@@ -43,6 +43,9 @@ const dayLabel = (iso: string) => {
 
 function Avatar({ conv, size = 40 }: { conv: any; size?: number }) {
   const style = { width: size, height: size };
+  if (conv?.kind === "group") {
+    return <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700"><Users className="h-[48%] w-[48%]" /></span>;
+  }
   if (conv?.kind === "requisition") {
     return <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><FileText className="h-[45%] w-[45%]" /></span>;
   }
@@ -50,8 +53,8 @@ function Avatar({ conv, size = 40 }: { conv: any; size?: number }) {
   return <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{name.charAt(0)}</span>;
 }
 
-const convTitle = (c: any) => c?.kind === "requisition" ? `ใบเบิก ${c.requisition?.id}` : c?.other?.name || "";
-const convSub = (c: any) => c?.kind === "requisition"
+const convTitle = (c: any) => c?.kind === "group" ? "ห้องสนทนาใหญ่" : c?.kind === "requisition" ? `ใบเบิก ${c.requisition?.id}` : c?.other?.name || "";
+const convSub = (c: any) => c?.kind === "group" ? "ทุกคนในระบบ" : c?.kind === "requisition"
   ? [c.requisition?.requestorName, c.requisition?.requestorDepartment].filter(Boolean).join(" · ")
   : [ROLE_LABEL[c?.other?.role] || c?.other?.role, c?.other?.department].filter(Boolean).join(" · ");
 
@@ -71,6 +74,8 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "direct" | "requisition">("all");
+  const groupEnsured = useRef(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [people, setPeople] = useState<any[]>([]);
   const [peopleQ, setPeopleQ] = useState("");
@@ -83,6 +88,11 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
   const loadInbox = useCallback(() => {
     chatApi.inbox(user).then((rows) => {
       setInbox(rows);
+      // ยังไม่มีห้องสนทนาใหญ่ → สร้างครั้งเดียวแล้วโหลดใหม่
+      if (!groupEnsured.current && !rows.some((r) => r.kind === "group")) {
+        groupEnsured.current = true;
+        chatApi.openGroup(user).then(() => loadInboxRef.current()).catch(() => {});
+      }
       setNeedsSetup(false);
       onUnreadChange?.(rows.reduce((s, r) => s + (r.id === activeIdRef.current ? 0 : r.unread || 0), 0));
     }).catch((e) => {
@@ -90,13 +100,16 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
       setInbox((prev) => prev ?? []);
     });
   }, [user.username]);
+  const loadInboxRef = useRef(loadInbox);
+  loadInboxRef.current = loadInbox;
   useEffect(loadInbox, [loadInbox]);
   useVisiblePolling(loadInbox, INBOX_POLL_MS, [loadInbox]);
 
   // ── เปิดห้องจากหน้าอื่น (เช่น ปุ่ม "สนทนา" ในใบเบิก) ──
   useEffect(() => {
     if (!target) return;
-    const p = target.kind === "requisition" ? chatApi.openRequisition(user, target.id) : chatApi.openDirect(user, target.username);
+    const p = target.kind === "requisition" ? chatApi.openRequisition(user, target.id)
+      : target.kind === "group" ? chatApi.openGroup(user) : chatApi.openDirect(user, target.username);
     p.then((r) => setActiveId(r.id)).catch((e) => toast.push({ type: "error", msg: e.message })).finally(() => onTargetHandled?.());
   }, [target]);
 
@@ -171,10 +184,10 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
 
   const filteredInbox = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = inbox ?? [];
+    const rows = (inbox ?? []).filter((c) => filter === "all" || c.kind === filter);
     if (!q) return rows;
     return rows.filter((c) => [convTitle(c), convSub(c), c.lastMessagePreview, c.requisition?.purpose].join(" ").toLowerCase().includes(q));
-  }, [inbox, search]);
+  }, [inbox, search, filter]);
 
   const filteredPeople = useMemo(() => {
     const q = peopleQ.trim().toLowerCase();
@@ -189,17 +202,28 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className={inputClass + " py-2 pl-9"} placeholder="ค้นหาการสนทนา" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <button onClick={openPicker} title="เริ่มแชทใหม่" aria-label="เริ่มแชทใหม่"
+        <button onClick={openPicker} title="เริ่มแชทส่วนตัว" aria-label="เริ่มแชทส่วนตัว"
           className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-brand text-white shadow-sm transition hover:bg-brand-600">
           <Plus className="h-5 w-5" />
         </button>
+      </div>
+      <div className="flex gap-1.5 border-b border-slate-100 px-3 py-2">
+        {([["all", "ทั้งหมด"], ["direct", "แชทส่วนตัว"], ["requisition", "ใบเบิก"]] as const).map(([k, label]) => {
+          const n = (inbox ?? []).filter((c) => (k === "all" || c.kind === k)).reduce((s, c) => s + (c.unread || 0), 0);
+          return (
+            <button key={k} onClick={() => setFilter(k)}
+              className={`flex cursor-pointer items-center gap-1 rounded-full border-none px-3 py-1 text-xs font-semibold transition ${filter === k ? "bg-brand text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+              {label}{n > 0 && <span className={`rounded-full px-1.5 text-[10px] ${filter === k ? "bg-white/25" : "bg-rose-500 text-white"}`}>{n > 99 ? "99+" : n}</span>}
+            </button>
+          );
+        })}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {inbox === null ? (
           <div className="flex justify-center py-10 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
         ) : filteredInbox.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm text-slate-400">
-            {search ? "ไม่พบการสนทนาที่ค้นหา" : "ยังไม่มีการสนทนา กดปุ่ม + เพื่อเริ่มแชทกับผู้ใช้คนอื่น"}
+            {search ? "ไม่พบการสนทนาที่ค้นหา" : filter === "requisition" ? "ยังไม่มีห้องสนทนาของใบเบิก เปิดได้จากหน้าประวัติใบเบิก" : "ยังไม่มีการสนทนา กดปุ่ม + เพื่อเริ่มแชทส่วนตัวกับผู้ใช้คนอื่น"}
           </div>
         ) : filteredInbox.map((c) => {
           const on = c.id === activeId;
@@ -214,7 +238,7 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className={`truncate text-[12.5px] ${c.unread ? "font-medium text-slate-700" : "text-slate-500"}`}>
-                    {c.lastSender && c.lastSender === user.name ? "คุณ: " : c.kind === "requisition" && c.lastSender ? `${c.lastSender}: ` : ""}{c.lastMessagePreview}
+                    {!c.lastMessagePreview ? (c.kind === "group" ? "ห้องพูดคุยรวมสำหรับทุกคนในระบบ" : "") : c.lastSender && c.lastSender === user.name ? "คุณ: " : c.kind !== "direct" && c.lastSender ? `${c.lastSender}: ` : ""}{c.lastMessagePreview}
                   </span>
                   {c.unread > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">{c.unread > 99 ? "99+" : c.unread}</span>}
                 </div>
@@ -232,13 +256,13 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
     if (!groups.length || groups[groups.length - 1].day !== day) groups.push({ day, items: [] });
     groups[groups.length - 1].items.push(m);
   }
-  const isGroup = active?.kind === "requisition";
+  const isGroup = active?.kind === "requisition" || active?.kind === "group";
 
   const ConversationView = !activeId ? (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand"><MessageCircle className="h-8 w-8" /></div>
       <div className="text-base font-semibold text-slate-700">เลือกการสนทนา</div>
-      <div className="max-w-xs text-sm text-slate-400">เลือกจากรายการด้านซ้าย หรือกดปุ่ม + เพื่อเริ่มแชทใหม่ ส่วนเรื่องใบเบิก กดปุ่ม “สนทนา” ในหน้ารายละเอียดใบเบิกได้เลย</div>
+      <div className="max-w-xs text-sm text-slate-400">เลือกห้องสนทนาใหญ่เพื่อคุยกับทุกคน หรือกดปุ่ม + เพื่อเริ่มแชทส่วนตัว ส่วนเรื่องใบเบิก กดปุ่ม “สนทนา” ในหน้ารายละเอียดใบเบิกได้เลย</div>
     </div>
   ) : (
     <div className="flex h-full min-h-0 flex-col">
@@ -250,12 +274,12 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="truncate text-[15px] font-bold text-slate-800">{convTitle(active)}</span>
-                {isGroup && active.requisition?.status && (
+                {active.kind === "requisition" && active.requisition?.status && (
                   <span className="shrink-0 whitespace-nowrap"><Badge bg={STATUS_STYLES[active.requisition.status]?.bg || "#f1f5f9"} color={STATUS_STYLES[active.requisition.status]?.color || "#475569"}>{statusLabel(active.requisition.status)}</Badge></span>
                 )}
               </div>
               <div className="truncate text-xs text-slate-500">
-                {isGroup ? <><Users className="mr-1 inline h-3 w-3" />ผู้เบิก + เจ้าหน้าที่พัสดุ/หัวหน้างาน{active.requisition?.purpose ? ` · ${active.requisition.purpose}` : ""}</> : convSub(active)}
+                {active.kind === "group" ? <><Users className="mr-1 inline h-3 w-3" />ทุกคนในระบบ THAMC e-Material</> : isGroup ? <><Users className="mr-1 inline h-3 w-3" />ผู้เบิก + เจ้าหน้าที่พัสดุ/หัวหน้างาน{active.requisition?.purpose ? ` · ${active.requisition.purpose}` : ""}</> : convSub(active)}
               </div>
             </div>
           </>
@@ -324,7 +348,7 @@ export default function Chat({ user, target, onTargetHandled, onUnreadChange }: 
         <div className={`min-w-0 flex-1 md:block ${activeId ? "block" : "hidden"}`}>{ConversationView}</div>
       </div>
 
-      <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="เริ่มแชทใหม่">
+      <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="เริ่มแชทส่วนตัว">
         <div>
           <div className="relative mb-3">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
