@@ -160,16 +160,7 @@ export default function App() {
       </nav>
 
       <div className="border-t border-slate-100 p-3">
-        <button onClick={() => go("profile")} title={mini ? "โปรไฟล์" : undefined} className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[11px] border-none p-2 text-left transition ${mini ? "justify-center" : ""} ${tab === "profile" ? "bg-brand-50" : "bg-transparent hover:bg-brand-50"}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand-100 text-sm font-bold text-brand-800">{user.name.charAt(0)}</div>
-          {!mini && (
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-semibold text-slate-800">{user.name}</div>
-              <div className="truncate text-[11px] text-slate-500">{user.role} · {user.department}</div>
-            </div>
-          )}
-        </button>
-        <button onClick={() => { setAndStore(null); setTab(DEFAULT_TAB, true); }} title={mini ? "ออกจากระบบ" : undefined} className={`mt-1 flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
+        <button onClick={() => { setAndStore(null); setTab(DEFAULT_TAB, true); }} title={mini ? "ออกจากระบบ" : undefined} className={`flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
           <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
         </button>
         {!mini && <div className="mt-2 text-center text-[10.5px] text-slate-400">พัฒนาโดย SAWARiN</div>}
@@ -269,7 +260,7 @@ export default function App() {
             <div className="flex-1" />
             <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
             {ThemePicker}
-            <button onClick={() => go("profile")} title="โปรไฟล์" className="hidden cursor-pointer items-center gap-2 rounded-full border-none bg-transparent p-0 pr-1 sm:flex">
+            <button onClick={() => go("profile")} title="โปรไฟล์" className="flex shrink-0 cursor-pointer items-center gap-2 rounded-full border-none bg-transparent p-0 pr-1">
               <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{user.name.charAt(0)}</span>
               <span className="hidden max-w-[160px] truncate text-[13px] font-semibold text-slate-700 xl:block">{user.name}</span>
             </button>
