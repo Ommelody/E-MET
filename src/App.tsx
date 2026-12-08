@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Boxes, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
@@ -46,13 +46,36 @@ const NAV: NavItem[] = [
   { id: "admin", label: "ผู้ดูแลระบบ", icon: Shield, roles: ["Admin"], group: "ตั้งค่าระบบ" },
 ];
 
+const ALL_TABS: TabId[] = [...NAV.map((n) => n.id), "profile"];
+const DEFAULT_TAB: TabId = "announcements";
+
+// แต่ละหน้ามี URL ของตัวเอง เช่น /announcements, /requisition (ตาม id ของเมนู)
+const tabFromPath = (path: string): TabId | null => {
+  const seg = path.replace(/^\/+|\/+$/g, "").split("/")[0];
+  return (ALL_TABS as string[]).includes(seg) ? (seg as TabId) : null;
+};
+const pathOf = (t: TabId) => `/${t}`;
+
+const canAccess = (t: TabId, user: User | null) => {
+  const n = NAV.find((x) => x.id === t);
+  return !n || !n.roles || (!!user && n.roles.includes(user.role));
+};
+
 const GROUP_ORDER = ["ภาพรวม", "งานเบิกจ่าย", "คลังและสต๊อก", "รายงานและข้อมูล", "ตั้งค่าระบบ"];
 
 export default function App() {
   const [user, setUser] = useState<User | null>(() => {
     try { const s = localStorage.getItem(STORAGE_KEY); return s ? (JSON.parse(s) as User) : null; } catch { return null; }
   });
-  const [tab, setTab] = useState<TabId>("announcements");
+  const [tab, setTabState] = useState<TabId>(() => tabFromPath(window.location.pathname) || DEFAULT_TAB);
+  // เปลี่ยนหน้า = เปลี่ยน URL (push เพื่อให้ปุ่มย้อนกลับ/ไปข้างหน้าของเบราว์เซอร์ใช้ได้)
+  const setTab = (t: TabId, replace = false) => {
+    setTabState(t);
+    if (window.location.pathname !== pathOf(t)) {
+      if (replace) window.history.replaceState(null, "", pathOf(t));
+      else window.history.pushState(null, "", pathOf(t));
+    }
+  };
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
@@ -70,7 +93,28 @@ export default function App() {
     [user]
   );
 
-  if (!user) return <ToastProvider><Login onLogin={(u) => { setAndStore(u); setTab("announcements"); }} /></ToastProvider>;
+  // ปุ่มย้อนกลับ/ไปข้างหน้าของเบราว์เซอร์
+  useEffect(() => {
+    const onPop = () => setTabState(tabFromPath(window.location.pathname) || DEFAULT_TAB);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // URL ที่ไม่รู้จัก หรือหน้าที่สิทธิ์ไม่ถึง → กลับไปหน้าประกาศข่าวสาร (ไม่เพิ่มประวัติ)
+  useEffect(() => {
+    if (!user) return;
+    if (!canAccess(tab, user)) setTab(DEFAULT_TAB, true);
+    else if (window.location.pathname !== pathOf(tab)) window.history.replaceState(null, "", pathOf(tab));
+  }, [user, tab]);
+
+  // ชื่อแท็บเบราว์เซอร์ตามหน้า
+  useEffect(() => {
+    const label = tab === "profile" ? "โปรไฟล์" : NAV.find((n) => n.id === tab)?.label;
+    document.title = user && label ? `${label} · THAMC e-Material` : "THAMC e-Material";
+  }, [user, tab]);
+
+  // ยังไม่เข้าสู่ระบบ: คง URL เดิมไว้ เพื่อให้ลิงก์ตรง (เช่น /approvals) พาไปหน้านั้นหลังล็อกอิน
+  if (!user) return <ToastProvider><Login onLogin={(u) => { setAndStore(u); setTab(tabFromPath(window.location.pathname) || DEFAULT_TAB, true); }} /></ToastProvider>;
 
   const go = (t: TabId) => { setTab(t); setMobileOpen(false); };
 
@@ -116,7 +160,7 @@ export default function App() {
       </nav>
 
       <div className="border-t border-slate-100 p-3">
-        <button onClick={() => { setAndStore(null); setTab("announcements"); }} title={mini ? "ออกจากระบบ" : undefined} className={`mt-1 flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
+        <button onClick={() => { setAndStore(null); setTab(DEFAULT_TAB, true); }} title={mini ? "ออกจากระบบ" : undefined} className={`flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
           <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
         </button>
       </div>
