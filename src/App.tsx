@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
-  History as HistoryIcon, BarChart3, Shield, LogOut, Boxes, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
+  History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
   PanelLeftClose, PanelLeftOpen, Palette, Check, CalendarDays,
 } from "lucide-react";
 import Login from "./screens/Login";
@@ -19,7 +19,7 @@ import GoodsReceipt from "./screens/GoodsReceipt";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import Profile from "./screens/Profile";
-import { ToastProvider } from "./ui";
+import { ToastProvider, AppLogo } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
 
@@ -130,7 +130,7 @@ export default function App() {
   const Sidebar = ({ mini }: { mini: boolean }) => (
     <div className="flex h-full flex-col">
       <div className={`flex items-center gap-2.5 py-[18px] ${mini ? "justify-center px-0" : "px-[18px]"}`}>
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white"><Boxes className="h-5 w-5" /></div>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white"><AppLogo className="h-7 w-7" /></div>
         {!mini && (
           <div className="min-w-0">
             <div className="truncate text-[15px] font-bold text-slate-800">THAMC e-Material</div>
@@ -172,6 +172,7 @@ export default function App() {
         <button onClick={() => { setAndStore(null); setTab(DEFAULT_TAB, true); }} title={mini ? "ออกจากระบบ" : undefined} className={`mt-1 flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
           <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
         </button>
+        {!mini && <div className="mt-2 text-center text-[10.5px] text-slate-400">พัฒนาโดย SAWARiN</div>}
       </div>
     </div>
   );
@@ -261,7 +262,7 @@ export default function App() {
             </button>
             <button onClick={() => setMobileOpen(true)} aria-label="เปิดเมนู" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-brand-50 text-brand-800 lg:hidden"><Menu className="h-5 w-5" /></button>
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand"><Boxes className="h-4 w-4 text-white" /></div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand"><AppLogo className="h-5 w-5" /></div>
               <span className="truncate text-sm font-bold text-slate-700">THAMC e-Material</span>
             </div>
             <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>

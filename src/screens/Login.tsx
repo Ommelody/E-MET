@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Boxes, User as UserIcon, Lock, Eye, EyeOff, Settings } from "lucide-react";
+import { User as UserIcon, Lock, Eye, EyeOff, Settings } from "lucide-react";
+import { AppLogo } from "../ui";
 import { authApi } from "../lib/api";
 import type { User } from "../types";
 
@@ -91,7 +92,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             className="flex h-11 w-11 items-center justify-center rounded-xl"
             style={{ background: ACCENT, boxShadow: `0 8px 24px ${mix(45)}` }}
           >
-            <Boxes className="h-6 w-6" strokeWidth={2.2} />
+            <AppLogo className="h-8 w-8" />
           </div>
           <div>
             <div className="text-base font-bold tracking-tight">THAMC e-Material</div>
@@ -302,6 +303,8 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           © 2025 THAMC e-Material System
           <br />
           Finance and Accounting Division
+          <br />
+          พัฒนาโดย SAWARiN
         </div>
       </div>
     </div>

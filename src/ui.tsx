@@ -125,3 +125,20 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
     </div>
   );
 }
+
+/* ── โลโก้ระบบ (ชุดเดียวกับ favicon / ไอคอนแอป: กล่องพัสดุ + เครื่องหมายถูก) ── */
+export function AppLogo({ className = "" }: { className?: string; strokeWidth?: number }) {
+  return (
+    <svg viewBox="96 92 336 336" className={className} aria-hidden="true">
+      <g strokeLinejoin="round" strokeWidth={18}>
+        <path d="M128 186 256 258v150l-128-72z" fill="#fff" fillOpacity={0.85} stroke="#fff" strokeOpacity={0.85} />
+        <path d="M384 186 256 258v150l128-72z" fill="#fff" fillOpacity={0.65} stroke="#fff" strokeOpacity={0.65} />
+        <path d="M256 114 384 186 256 258 128 186z" fill="#fff" stroke="#fff" />
+        <path d="M174 160 210 140 338 212 302 232z" style={{ fill: "var(--brand)" }} fillOpacity={0.55} />
+      </g>
+      <circle cx="352" cy="352" r="78" style={{ fill: "var(--brand)" }} />
+      <circle cx="352" cy="352" r="62" fill="#fff" />
+      <path d="M322 354l22 22 40-42" fill="none" style={{ stroke: "var(--brand)" }} strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
