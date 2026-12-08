@@ -1,3 +1,4 @@
+import { appIconDataUrl } from "./lib/appIcon";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 /* ── ธีมสีและฟอนต์ ─────────────────────────────────────────────
@@ -29,6 +30,25 @@ function apply(p: Prefs) {
   root.style.setProperty("--brand", color);
   root.style.setProperty("--app-font", `"${p.font}"`);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  applyIcon(p.theme === DEFAULT.theme ? null : color);
+}
+
+// ไอคอนบนแท็บ (และ iOS ตอนกด "เพิ่มไปยังหน้าจอโฮม") เปลี่ยนสีตามธีม
+// ธีมเขียว THAMC ใช้ไฟล์ไอคอนเดิมใน public/
+function applyIcon(color: string | null) {
+  document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((l) => {
+    if (l.dataset.orig === undefined) { l.dataset.orig = l.getAttribute("href") || ""; l.dataset.origType = l.getAttribute("type") || ""; }
+    if (!color) { l.href = l.dataset.orig; if (l.dataset.origType) l.type = l.dataset.origType; else l.removeAttribute("type"); return; }
+    if (l.rel === "icon") { l.href = appIconDataUrl(color); l.type = "image/svg+xml"; return; }
+    // iOS ไม่รับ SVG สำหรับ apple-touch-icon จึงแปลงเป็น PNG 180px ก่อน
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = 180;
+      c.getContext("2d")?.drawImage(img, 0, 0, 180, 180);
+      try { l.href = c.toDataURL("image/png"); } catch { /* ignore */ }
+    };
+    img.src = appIconDataUrl(color, "full");
+  });
 }
 
 // ใช้ก่อน React render เพื่อไม่ให้สีกระพริบตอนเปิดหน้า
