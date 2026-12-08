@@ -126,15 +126,19 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
-/* ── โลโก้ระบบ (ชุดเดียวกับ favicon / ไอคอนแอป: คลิปบอร์ดใบเบิก + กล่องพัสดุ) ── */
-export function AppLogo({ className = "", strokeWidth = 2 }: { className?: string; strokeWidth?: number }) {
+/* ── โลโก้ระบบ (ชุดเดียวกับ favicon / ไอคอนแอป: กล่องพัสดุ + เครื่องหมายถูก) ── */
+export function AppLogo({ className = "" }: { className?: string; strokeWidth?: number }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
-      strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-      <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-      <path d="M12 10.2l3.6 2v4.1L12 18.3l-3.6-2v-4.1z" />
-      <path d="M8.4 12.2 12 14.2l3.6-2M12 14.2v4.1" />
+    <svg viewBox="96 92 336 336" className={className} aria-hidden="true">
+      <g strokeLinejoin="round" strokeWidth={18}>
+        <path d="M128 186 256 258v150l-128-72z" fill="#fff" fillOpacity={0.85} stroke="#fff" strokeOpacity={0.85} />
+        <path d="M384 186 256 258v150l128-72z" fill="#fff" fillOpacity={0.65} stroke="#fff" strokeOpacity={0.65} />
+        <path d="M256 114 384 186 256 258 128 186z" fill="#fff" stroke="#fff" />
+        <path d="M174 160 210 140 338 212 302 232z" style={{ fill: "var(--brand)" }} fillOpacity={0.55} />
+      </g>
+      <circle cx="352" cy="352" r="78" style={{ fill: "var(--brand)" }} />
+      <circle cx="352" cy="352" r="62" fill="#fff" />
+      <path d="M322 354l22 22 40-42" fill="none" style={{ stroke: "var(--brand)" }} strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

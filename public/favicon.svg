@@ -1,5 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8a5a"/><stop offset="1" stop-color="#174f34"/></linearGradient></defs>
-  <rect width="512" height="512" rx="96" fill="url(#g)"/><g transform="translate(66.56 66.56) scale(15.786666666666667)"><g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-   <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
-   <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
-   <path d="M12 10.2l3.6 2v4.1L12 18.3l-3.6-2v-4.1z"/><path d="M8.4 12.2 12 14.2l3.6-2M12 14.2v4.1"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3aa873"/><stop offset="1" stop-color="#0f4d31"/></linearGradient>
+   <radialGradient id="h" cx=".3" cy=".2" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+   <rect width="512" height="512" rx="112" fill="url(#g)"/><rect width="512" height="512" rx="112" fill="url(#h)"/><g transform="translate(0 0) scale(1)"><g transform="translate(-26 -14) translate(256 260) scale(0.98) translate(-256 -260)" stroke-linejoin="round" stroke-width="18">
+  <ellipse cx="256" cy="430" rx="120" ry="18" fill="#000" opacity=".18" stroke="none"/>
+  <path d="M128 186 256 258v150l-128-72z" fill="#dff1e7" stroke="#dff1e7"/>
+  <path d="M384 186 256 258v150l128-72z" fill="#b4dcc6" stroke="#b4dcc6"/>
+  <path d="M256 114 384 186 256 258 128 186z" fill="#fff" stroke="#fff"/>
+  <path d="M174 160 210 140 338 212 302 232z" fill="#3aa873" opacity=".9" stroke="none"/>
+  <path d="M302 232 338 212v58l-36 20z" fill="#1f6b46" opacity=".55" stroke="none"/>
+</g><circle cx="352" cy="352" r="78" fill="#fff"/><circle cx="352" cy="352" r="62" fill="#3aa873"/>
+   <path d="M322 354l22 22 40-42" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/></g></svg>

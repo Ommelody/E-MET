@@ -92,7 +92,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             className="flex h-11 w-11 items-center justify-center rounded-xl"
             style={{ background: ACCENT, boxShadow: `0 8px 24px ${mix(45)}` }}
           >
-            <AppLogo className="h-6 w-6" strokeWidth={2.2} />
+            <AppLogo className="h-8 w-8" />
           </div>
           <div>
             <div className="text-base font-bold tracking-tight">THAMC e-Material</div>
