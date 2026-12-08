@@ -111,4 +111,19 @@ export const adminApi = {
     request<any>(`/admin/departments/${id}${qs({ actorRole: actor.role })}`, { method: "DELETE" }),
 };
 
+export const chatApi = {
+  inbox: (user: User) => request<any[]>(`/chat/inbox${qs({ username: user.username, role: user.role })}`),
+  unread: (user: User) => request<{ total: number }>(`/chat/unread${qs({ username: user.username, role: user.role })}`),
+  users: () => request<any[]>("/chat/users"),
+  openDirect: (user: User, other: string) =>
+    request<{ id: string }>("/chat/direct", { method: "POST", body: JSON.stringify({ username: user.username, other }) }),
+  openRequisition: (user: User, reqId: string) =>
+    request<{ id: string }>(`/chat/requisition/${encodeURIComponent(reqId)}`, { method: "POST", body: JSON.stringify({ username: user.username, role: user.role }) }),
+  conversation: (user: User, id: string) => request<any>(`/chat/conversations/${id}${qs({ username: user.username, role: user.role })}`),
+  messages: (user: User, id: string, after?: number) =>
+    request<any[]>(`/chat/conversations/${id}/messages${qs({ username: user.username, role: user.role, after })}`),
+  send: (user: User, id: string, body: string) =>
+    request<any>(`/chat/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ username: user.username, role: user.role, name: user.name, body }) }),
+};
+
 export const docUrl = (path: string) => path; // ลิงก์เอกสารเป็น /api/documents/view อยู่แล้ว

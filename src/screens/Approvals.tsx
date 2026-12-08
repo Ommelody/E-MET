@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, XCircle, PackageCheck, Inbox, ChevronDown, ChevronRight, Search, Lock, Loader2, ClipboardList } from "lucide-react";
+import { CheckCircle2, XCircle, PackageCheck, Inbox, ChevronDown, ChevronRight, Search, Lock, Loader2, ClipboardList, MessageCircle } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, fmtDate, statusLabel } from "../lib/format";
 import { Button, Card, inputClass, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
@@ -8,7 +8,7 @@ import type { User } from "../types";
 function firstOfMonth() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); }
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
-export default function Approvals({ user }: { user: User }) {
+export default function Approvals({ user, onChat }: { user: User; onChat?: (reqId: string) => void }) {
   const toast = useToast();
   const canManager = ["Admin", "Manager"].includes(user.role);
 
@@ -152,6 +152,7 @@ export default function Approvals({ user }: { user: User }) {
                     <span className="hidden w-28 text-sm text-slate-500 sm:block">{fmtDate(r.date)}</span>
                     <div className="hidden flex-1 md:block"><div className="text-sm font-medium text-slate-700">{r.requestorName}</div><div className="text-[11px] text-slate-400">{r.requestorDepartment}</div></div>
                     <span className="hidden w-32 truncate text-sm text-slate-500 lg:block" title={r.purpose}>{r.purpose || "-"}</span>
+                    {onChat && <button onClick={() => onChat(r.id)} title="สนทนาเกี่ยวกับใบเบิกนี้" aria-label="สนทนาเกี่ยวกับใบเบิกนี้" className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-700"><MessageCircle className="h-4 w-4" /></button>}
                   </div>
 
                   {isOpen && (

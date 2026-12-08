@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Search, FileText, FileDown, Eye, ClipboardList, Printer } from "lucide-react";
+import { Search, FileText, FileDown, Eye, ClipboardList, Printer, MessageCircle } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, fmtDate, fmtDateTime, statusLabel, STATUS_STYLES, STATUS_LABELS } from "../lib/format";
 import { Button, Card, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
 import type { User } from "../types";
 
-export default function History({ user }: { user: User }) {
+export default function History({ user, onChat }: { user: User; onChat?: (reqId: string) => void }) {
   const toast = useToast();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,7 +90,7 @@ export default function History({ user }: { user: User }) {
                           ))}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right"><Button size="sm" variant="outline" onClick={() => openDetail(r.id)}><Eye className="h-4 w-4" />ดู</Button></td>
+                      <td className="px-4 py-3 text-right"><div className="flex justify-end gap-1.5">{onChat && <Button size="sm" variant="outline" onClick={() => onChat(r.id)} title="สนทนาเกี่ยวกับใบเบิกนี้"><MessageCircle className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => openDetail(r.id)}><Eye className="h-4 w-4" />ดู</Button></div></td>
                     </tr>
                   );
                 })}
@@ -158,7 +158,8 @@ export default function History({ user }: { user: User }) {
                 {detail.requisition.stockApproverName && <div className="rounded-lg bg-slate-50 p-3"><span className="font-semibold text-slate-600">พัสดุ:</span> <span className="text-slate-500">{detail.requisition.stockApproverName} · {detail.requisition.stockApprovalStatus} · {fmtDateTime(detail.requisition.stockApprovalDate)}</span>{detail.requisition.stockApprovalNote && <div className="mt-1 whitespace-pre-line text-slate-500">“{detail.requisition.stockApprovalNote}”</div>}</div>}
               </div>
             )}
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {onChat && <Button variant="outline" className="mr-auto" onClick={() => { const id = detail.requisition.id; setDetail(null); onChat(id); }}><MessageCircle className="h-4 w-4" />สนทนาเกี่ยวกับใบเบิกนี้</Button>}
               {detail.requisition.RequisitionPDFLink && <Button variant="outline" onClick={() => window.open(detail.requisition.RequisitionPDFLink, "_blank")}><FileText className="h-4 w-4" />ใบเบิก</Button>}
               {detail.requisition.GoodsIssuePDFLinks?.map((g: any, i: number) => <Button key={i} variant="outline" onClick={() => window.open(g.url, "_blank")}><FileDown className="h-4 w-4" />ใบจ่าย {i + 1}</Button>)}
             </div>
