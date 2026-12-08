@@ -35,6 +35,32 @@ inventoryRouter.get("/", async (_req, res) => {
   res.json(items);
 });
 
+// ── ค้นหาด่วน (ช่องค้นหาบนแถบบน) ─────────────────────────────
+// เบา: เลือกเฉพาะคอลัมน์ที่ใช้ + จำกัด 8 แถว, ให้ฐานข้อมูลกรองเอง
+inventoryRouter.get("/search", async (req, res) => {
+  // ตัดอักขระที่มีความหมายพิเศษใน PostgREST filter ออก
+  const q = String(req.query.q ?? "").replace(/[%,()*\\:"']/g, " ").trim().slice(0, 50);
+  if (q.length < 1) return res.json([]);
+  const { data, error } = await db
+    .from("inventory")
+    .select("id,code,name,unit,quantity,min_quantity,location")
+    .or(`code.ilike.%${q}%,name.ilike.%${q}%`)
+    .order("code", { ascending: true })
+    .limit(8);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json(
+    (data ?? []).map((it: any) => ({
+      id: it.id.toString(),
+      code: it.code,
+      name: it.name,
+      unit: it.unit || "",
+      quantity: it.quantity ?? 0,
+      minQuantity: it.min_quantity ?? 0,
+      location: it.location || "",
+    }))
+  );
+});
+
 // ── เพิ่มวัสดุ ─────────────────────────────────────────────────
 inventoryRouter.post("/", async (req, res) => {
   const b = req.body ?? {};

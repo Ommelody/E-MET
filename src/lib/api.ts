@@ -33,6 +33,7 @@ export const authApi = {
 
 export const inventoryApi = {
   list: () => request<any[]>("/inventory"),
+  search: (q: string) => request<any[]>(`/inventory/search${qs({ q })}`),
   create: (body: any) => request<any>("/inventory", { method: "POST", body: JSON.stringify(body) }),
   update: (id: string, body: any) => request<any>(`/inventory/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   remove: (id: string) => request<any>(`/inventory/${id}`, { method: "DELETE" }),
