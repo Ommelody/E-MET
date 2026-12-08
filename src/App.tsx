@@ -221,7 +221,7 @@ export default function App() {
   const render = () => {
     switch (tab) {
       case "announcements": return <Announcements user={user} />;
-      case "dashboard": return <Dashboard user={user} />;
+      case "dashboard": return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
       case "inventory": return <Inventory user={user} />;
       case "requisition": return <Requisition user={user} onDone={() => setTab("history")} />;
       case "history": return <History user={user} />;
@@ -234,7 +234,7 @@ export default function App() {
       case "audit": return <Audit user={user} />;
       case "admin": return <Admin user={user} />;
       case "profile": return <Profile user={user} onUpdate={setAndStore} />;
-      default: return <Dashboard user={user} />;
+      default: return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
     }
   };
 

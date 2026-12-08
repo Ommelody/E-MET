@@ -3,47 +3,151 @@ import { db } from "../supabase";
 
 export const dashboardRouter = Router();
 
+// Supabase คืนได้ครั้งละไม่เกิน 1000 แถว จึงดึงเป็นหน้า ๆ จนครบ
+async function fetchAll(build: (from: number, to: number) => any): Promise<any[]> {
+  const out: any[] = [];
+  const size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await build(from, from + size - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < size) break;
+  }
+  return out;
+}
+
+// เวลาไทย (UTC+7) → "YYYY-MM-DD"
+const BKK_OFFSET = 7 * 3600 * 1000;
+const bkkDate = (iso: string) => new Date(new Date(iso).getTime() + BKK_OFFSET);
+const dayKey = (iso: string) => bkkDate(iso).toISOString().slice(0, 10);
+
+// ปีงบประมาณ (พ.ศ.) เริ่ม 1 ต.ค. → index เดือน 0 = ต.ค. … 11 = ก.ย.
+const fiscalOf = (d: Date) => {
+  const m = d.getUTCMonth();
+  const y = d.getUTCFullYear() + 543;
+  return { fy: m >= 9 ? y + 1 : y, idx: (m + 3) % 12 };
+};
+
+const PENDING = ["Pending Manager Approval", "Pending Stock Approval", "Partially Completed"];
+
 // ── สรุปตัวเลขหน้าแดชบอร์ด ─────────────────────────────────────
 dashboardRouter.get("/", async (req, res) => {
   try {
     const { username = "", role = "" } = req.query as any;
     const isStaff = ["Admin", "Manager", "Staff"].includes(role);
 
-    const { data: inv } = await db.from("inventory").select("id,name,code,quantity,min_quantity,unit_price");
-    const totalItems = (inv ?? []).length;
-    const totalValue = (inv ?? []).reduce((s: number, i: any) => s + (i.quantity || 0) * (i.unit_price || 0), 0);
-    const lowStock = (inv ?? []).filter((i: any) => (i.quantity || 0) <= (i.min_quantity || 0));
+    const inv = await fetchAll((a, b) => db.from("inventory").select("id,name,code,quantity,min_quantity,unit_price").order("id").range(a, b));
+    const totalItems = inv.length;
+    const totalValue = inv.reduce((s: number, i: any) => s + (i.quantity || 0) * (i.unit_price || 0), 0);
+    const lowStock = inv.filter((i: any) => (i.quantity || 0) <= (i.min_quantity || 0));
+    const outOfStock = inv.filter((i: any) => (i.quantity || 0) <= 0).length;
 
-    let reqQuery = db.from("requisitions").select("id,status,requested_by,created_at,requestor_name");
-    if (!isStaff) reqQuery = reqQuery.eq("requested_by", username);
-    const { data: reqs } = await reqQuery;
+    const reqs = await fetchAll((a, b) => {
+      let q = db.from("requisitions").select("id,status,requested_by,created_at,updated_at,requestor_name,requestor_department,purpose").order("created_at").range(a, b);
+      if (!isStaff) q = q.eq("requested_by", username);
+      return q;
+    });
 
     const countByStatus: Record<string, number> = {};
-    (reqs ?? []).forEach((r: any) => (countByStatus[r.status] = (countByStatus[r.status] || 0) + 1));
+    reqs.forEach((r: any) => (countByStatus[r.status] = (countByStatus[r.status] || 0) + 1));
 
     const pendingManager = countByStatus["Pending Manager Approval"] || 0;
     const pendingStock = countByStatus["Pending Stock Approval"] || 0;
     const partiallyCompleted = countByStatus["Partially Completed"] || 0;
     const completed = countByStatus["Completed"] || 0;
 
-    const recent = (reqs ?? [])
+    const recent = reqs
       .slice()
       .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       .slice(0, 8)
       .map((r: any) => ({ id: r.id, status: r.status, requestorName: r.requestor_name, createdAt: r.created_at }));
 
+    // ── รายเดือนตามปีงบประมาณ (ปีนี้ vs ปีก่อน) ──
+    const now = new Date();
+    const { fy: currentFY, idx: currentMonthIdx } = fiscalOf(new Date(now.getTime() + BKK_OFFSET));
+    const reqFY = new Map<string, { fy: number; idx: number }>();
+    reqs.forEach((r: any) => reqFY.set(r.id, fiscalOf(bkkDate(r.created_at))));
+    const relevantIds = new Set(reqs.filter((r: any) => {
+      const f = reqFY.get(r.id)!;
+      return f.fy >= currentFY - 1;
+    }).map((r: any) => r.id));
+
+    const items = await fetchAll((a, b) => db.from("requisition_items").select("id,requisition_id,quantity,dispensed_quantity,unit_price,is_backordered").order("id").range(a, b));
+    const myIds = new Set(reqs.map((r: any) => r.id));
+
+    const mk = () => Array.from({ length: 12 }, () => ({ count: 0, requested: 0, dispensed: 0 }));
+    const monthly = mk();
+    const monthlyPrev = mk();
+    reqs.forEach((r: any) => {
+      const f = reqFY.get(r.id)!;
+      if (f.fy === currentFY) monthly[f.idx].count++;
+      else if (f.fy === currentFY - 1) monthlyPrev[f.idx].count++;
+    });
+
+    let backorderItems = 0;
+    const backorderReqs = new Set<string>();
+    items.forEach((it: any) => {
+      if (!myIds.has(it.requisition_id)) return;
+      if (it.is_backordered) { backorderItems++; backorderReqs.add(it.requisition_id); }
+      if (!relevantIds.has(it.requisition_id)) return;
+      const f = reqFY.get(it.requisition_id)!;
+      const bucket = f.fy === currentFY ? monthly : monthlyPrev;
+      const price = Number(it.unit_price) || 0;
+      bucket[f.idx].requested += (Number(it.quantity) || 0) * price;
+      bucket[f.idx].dispensed += (Number(it.dispensed_quantity) || 0) * price;
+    });
+
+    // ── ปฏิทิน: เหตุการณ์รายวันย้อนหลัง ~6 เดือน ──
+    const since = now.getTime() - 200 * 86400000;
+    const calendar: Record<string, { created: number; completed: number; pending: number }> = {};
+    const bump = (k: string, f: "created" | "completed" | "pending") => {
+      calendar[k] = calendar[k] || { created: 0, completed: 0, pending: 0 };
+      calendar[k][f]++;
+    };
+    reqs.forEach((r: any) => {
+      if (new Date(r.created_at).getTime() >= since) {
+        bump(dayKey(r.created_at), "created");
+        if (PENDING.includes(r.status)) bump(dayKey(r.created_at), "pending");
+      }
+      if (r.status === "Completed" && r.updated_at && new Date(r.updated_at).getTime() >= since) bump(dayKey(r.updated_at), "completed");
+    });
+
+    // ── รายการรอดำเนินการ (เก่าสุดก่อน) ──
+    const waiting = reqs
+      .filter((r: any) => PENDING.includes(r.status))
+      .sort((a: any, b: any) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    const upcoming = waiting.slice(0, 8).map((r: any) => ({
+      id: r.id, status: r.status, requestorName: r.requestor_name, department: r.requestor_department,
+      purpose: r.purpose, createdAt: r.created_at,
+      waitingDays: Math.max(0, Math.floor((now.getTime() - new Date(r.created_at).getTime()) / 86400000)),
+      backordered: backorderReqs.has(r.id),
+    }));
+
     res.json({
       totalItems,
       totalValue,
       lowStockCount: lowStock.length,
+      outOfStockCount: outOfStock,
       lowStockItems: lowStock.slice(0, 10).map((i: any) => ({ id: i.id.toString(), name: i.name, code: i.code, quantity: i.quantity, minQuantity: i.min_quantity })),
-      totalRequisitions: (reqs ?? []).length,
+      totalRequisitions: reqs.length,
       pendingManager,
       pendingStock,
       partiallyCompleted,
       completed,
       statusBreakdown: countByStatus,
       recentRequisitions: recent,
+      fiscalYear: currentFY,
+      currentMonthIdx,
+      monthly,
+      monthlyPrev,
+      fyRequisitions: monthly.reduce((s, m) => s + m.count, 0),
+      fyDispensedValue: monthly.reduce((s, m) => s + m.dispensed, 0),
+      monthRequisitions: monthly[currentMonthIdx].count,
+      backorderItems,
+      backorderRequisitions: backorderReqs.size,
+      waitingCount: waiting.length,
+      calendar,
+      upcoming,
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
