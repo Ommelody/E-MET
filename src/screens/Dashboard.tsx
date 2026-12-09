@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, ClipboardList, Clock, PackageCheck, CheckCircle2, CalendarDays, ChevronLeft, ChevronRight,
-  FilePlus2, UserCheck, Truck, PackageX, Boxes, ShoppingCart, PackagePlus, History as HistoryIcon, Megaphone, ArrowUpRight,
+  FilePlus2, UserCheck, Truck, PackageX, Boxes, ShoppingCart, PackagePlus, History as HistoryIcon, Megaphone, ArrowUpRight, Building2, Loader2,
 } from "lucide-react";
 import { dashboardApi } from "../lib/api";
 import { fmtNumber, fmtDateTime, statusLabel, STATUS_STYLES } from "../lib/format";
@@ -10,7 +10,8 @@ import type { User } from "../types";
 
 const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const TH_MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-const FY_MONTHS = ["ต.ค.", "พ.ย.", "ธ.ค.", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย."];
+/** ชื่อเดือนย่อเรียงตามปีงบ เริ่มที่ startMonth (1-12, ค่าเริ่มต้น ต.ค.) */
+const fyMonths = (startMonth = 10) => Array.from({ length: 12 }, (_, i) => TH_MONTHS_SHORT[(startMonth - 1 + i) % 12]);
 const TH_DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const ROLE_TH: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 
@@ -55,7 +56,7 @@ function Kpi({ icon, label, value, unit, hint, from, to, onClick }: {
 }
 
 /* ── กราฟเส้นมูลค่าจ่ายสะสม ปีงบนี้ vs ปีงบก่อน ────────────────── */
-function ValueLineChart({ cur, prev, currentIdx }: { cur: number[]; prev: number[]; currentIdx: number }) {
+function ValueLineChart({ cur, prev, currentIdx, months }: { cur: number[]; prev: number[]; currentIdx: number; months: string[] }) {
   const W = 520, H = 330, L = 50, R = 12, T = 14, B = 26;
   const cumCur = cur.slice(0, currentIdx + 1).reduce<number[]>((a, v) => [...a, (a[a.length - 1] || 0) + v], []);
   const cumPrev = prev.reduce<number[]>((a, v) => [...a, (a[a.length - 1] || 0) + v], []);
@@ -81,13 +82,13 @@ function ValueLineChart({ cur, prev, currentIdx }: { cur: number[]; prev: number
           <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="10.5" fill="#94a3b8">{compact(t)}</text>
         </g>
       ))}
-      {FY_MONTHS.map((m, i) => (
+      {months.map((m, i) => (
         <text key={m} x={x(i)} y={H - 8} textAnchor="middle" fontSize="10.5" fill={i === currentIdx ? "var(--brand)" : "#94a3b8"} fontWeight={i === currentIdx ? 700 : 400}>{m}</text>
       ))}
       <path d={line(cumPrev)} fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 5" strokeLinecap="round" />
       {area && <path d={area} fill="url(#dashArea)" />}
       {cumCur.length > 0 && <path d={line(cumCur)} fill="none" stroke="var(--brand)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />}
-      {cumCur.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={i === last ? 5.5 : 3} fill={i === last ? "#fff" : "var(--brand)"} stroke="var(--brand)" strokeWidth={i === last ? 2.6 : 0}><title>{`${FY_MONTHS[i]}: ${v.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท`}</title></circle>)}
+      {cumCur.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={i === last ? 5.5 : 3} fill={i === last ? "#fff" : "var(--brand)"} stroke="var(--brand)" strokeWidth={i === last ? 2.6 : 0}><title>{`${months[i]}: ${v.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท`}</title></circle>)}
     </svg>
   );
 }
@@ -173,6 +174,40 @@ function ActivityCalendar({ events }: { events: Record<string, { created: number
   );
 }
 
+/* ── อันดับหน่วยงานที่เบิก (เรียงตามมูลค่าจ่ายจริง) ─────────────── */
+type DeptRow = { department: string; value: number; requested: number; count: number };
+const fmtBaht = (v: number) => v.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function DepartmentRanking({ rows, total }: { rows: DeptRow[]; total: number }) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return (
+    <ol className="m-0 grid list-none grid-cols-1 gap-x-8 gap-y-3.5 p-0 xl:grid-flow-col xl:grid-cols-2" style={{ gridTemplateRows: `repeat(${Math.ceil(rows.length / 2)}, auto)` }}>
+      {rows.map((r, i) => {
+        const pct = total > 0 ? (r.value / total) * 100 : 0;
+        const top = i < 3;
+        return (
+          <li key={r.department} className="flex items-center gap-3" title={`มูลค่าขอเบิก ${fmtBaht(r.requested)} บาท`}>
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${top ? "bg-brand text-white shadow-sm" : "bg-slate-100 text-slate-500"}`}>{i + 1}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-sm font-medium text-slate-700">{r.department}</span>
+                <span className="shrink-0 text-sm font-bold text-slate-800">{fmtBaht(r.value)} <span className="text-[11px] font-normal text-slate-400">บาท</span></span>
+              </div>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full" style={{ width: `${Math.max(r.value > 0 ? 2 : 0, (r.value / max) * 100)}%`, background: top ? "var(--brand)" : "color-mix(in srgb, var(--brand) 55%, #fff)" }} />
+              </div>
+              <div className="mt-1 flex justify-between text-[11px] text-slate-400">
+                <span>{fmtNumber(r.count)} ใบเบิก</span>
+                <span>{pct.toFixed(1)}% ของมูลค่าจ่ายทั้งหมด</span>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /* ── ช่องขั้นตอนการทำงาน (กดเพื่อเปิดหน้านั้น) ─────────────────── */
 function StepTile({ step, title, value, unit, icon, onClick }: { step: number; title: string; value: string; unit: string; icon: React.ReactNode; onClick: () => void }) {
   return (
@@ -191,14 +226,22 @@ function StepTile({ step, title, value, unit, icon, onClick }: { step: number; t
 export default function Dashboard({ user, onNavigate }: { user: User; onNavigate?: (tab: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [reloading, setReloading] = useState(false);
+  const [selFY, setSelFY] = useState<number | undefined>(undefined);
   const go = (t: string) => onNavigate?.(t);
 
   useEffect(() => {
-    dashboardApi.summary(user).then(setData).catch(() => setData(null)).finally(() => setLoading(false));
-  }, [user]);
+    let alive = true;
+    setReloading(true);
+    dashboardApi.summary(user, selFY)
+      .then((d) => alive && setData(d))
+      .catch(() => alive && setData((prev: any) => (selFY ? prev : null)))
+      .finally(() => { if (alive) { setLoading(false); setReloading(false); } });
+    return () => { alive = false; };
+  }, [user, selFY]);
 
   const donut = useMemo(() => {
-    const sb: Record<string, number> = data?.statusBreakdown || {};
+    const sb: Record<string, number> = data?.fyStatusBreakdown || data?.statusBreakdown || {};
     return STATUS_GROUPS.map((g) => ({
       label: g.label, color: g.color,
       value: g.key === "Rejected" ? (sb["Rejected by Manager"] || 0) + (sb["Rejected by Stock"] || 0) : sb[g.key] || 0,
@@ -211,6 +254,10 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
   const isStaff = ["Admin", "Manager", "Staff"].includes(user.role);
   const approvalsOr = (fallback: string) => (isStaff ? "approvals" : fallback);
   const fy: number = data.fiscalYear;
+  const todayFY: number = data.todayFiscalYear ?? fy;
+  const isCurrentFY = fy === todayFY;
+  const fyOptions = Array.from({ length: 5 }, (_, i) => todayFY - i);
+  const donutTotal = donut.reduce((s, d) => s + d.value, 0);
   const idx: number = data.currentMonthIdx ?? 0;
   const cur: number[] = (data.monthly || []).map((m: any) => m.dispensed || 0);
   const prev: number[] = (data.monthlyPrev || []).map((m: any) => m.dispensed || 0);
@@ -227,14 +274,14 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
         { icon: <ShoppingCart className="h-6 w-6" />, label: "วัสดุต่ำกว่าจุดสั่งซื้อ", value: fmtNumber(data.lowStockCount), unit: "รายการ", hint: `หมดสต๊อก ${fmtNumber(data.outOfStockCount)} · ทั้งคลัง ${fmtNumber(data.totalItems)} รายการ`, from: "#2dd4bf", to: "#0f766e", tab: "purchasing" },
       ]
     : [
-        { icon: <ClipboardList className="h-6 w-6" />, label: `ใบเบิกของฉัน ปีงบ ${fy}`, value: fmtNumber(data.fyRequisitions), unit: "ใบ", hint: `เดือนนี้ ${fmtNumber(data.monthRequisitions)} ใบ`, from: "var(--brand)", to: "color-mix(in srgb, var(--brand) 60%, #000)", tab: "history" },
+        { icon: <ClipboardList className="h-6 w-6" />, label: `ใบเบิกของฉัน ปีงบ ${fy}`, value: fmtNumber(data.fyRequisitions), unit: "ใบ", hint: isCurrentFY ? `เดือนนี้ ${fmtNumber(data.monthRequisitions)} ใบ` : `ทั้งปีงบ ${fy}`, from: "var(--brand)", to: "color-mix(in srgb, var(--brand) 60%, #000)", tab: "history" },
         { icon: <Clock className="h-6 w-6" />, label: "รออนุมัติ (หัวหน้างาน)", value: fmtNumber(data.pendingManager), unit: "ใบ", hint: "รอหัวหน้างานพิจารณา", from: "#fbbf24", to: "#d97706", tab: "history" },
         { icon: <Truck className="h-6 w-6" />, label: "รอจ่ายพัสดุ", value: fmtNumber(data.pendingStock + data.partiallyCompleted), unit: "ใบ", hint: `ค้างจ่าย ${fmtNumber(data.backorderItems)} รายการ`, from: "#fb923c", to: "#dc2626", tab: "history" },
         { icon: <CheckCircle2 className="h-6 w-6" />, label: "เสร็จสิ้น", value: fmtNumber(data.completed), unit: "ใบ", hint: `ทั้งหมด ${fmtNumber(data.totalRequisitions)} ใบ`, from: "#2dd4bf", to: "#0f766e", tab: "history" },
       ];
 
   const steps = [
-    { title: "สร้างใบเบิก", value: data.monthRequisitions, unit: "ใบ เดือนนี้", icon: <FilePlus2 className="h-5 w-5" />, tab: "requisition" },
+    { title: "สร้างใบเบิก", value: isCurrentFY ? data.monthRequisitions : data.fyRequisitions, unit: isCurrentFY ? "ใบ เดือนนี้" : `ใบ ปีงบ ${fy}`, icon: <FilePlus2 className="h-5 w-5" />, tab: "requisition" },
     { title: "หัวหน้างานอนุมัติ", value: data.pendingManager, unit: "ใบ รออนุมัติ", icon: <UserCheck className="h-5 w-5" />, tab: approvalsOr("history") },
     { title: "เจ้าหน้าที่จ่ายพัสดุ", value: data.pendingStock, unit: "ใบ รอจ่าย", icon: <Truck className="h-5 w-5" />, tab: approvalsOr("history") },
     { title: "ค้างจ่าย / จ่ายบางส่วน", value: data.partiallyCompleted, unit: "ใบ", icon: <PackageX className="h-5 w-5" />, tab: approvalsOr("history") },
@@ -254,9 +301,19 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="m-0 text-2xl font-bold tracking-tight text-slate-800">สวัสดี, {user.name}</h1>
-        <p className="mt-1 text-sm text-slate-500">{ROLE_TH[user.role] || user.role} · แผนก {user.department} · {todayTh} · ปีงบประมาณ {fy}</p>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="m-0 text-2xl font-bold tracking-tight text-slate-800">สวัสดี, {user.name}</h1>
+          <p className="mt-1 text-sm text-slate-500">{ROLE_TH[user.role] || user.role} · แผนก {user.department} · {todayTh}</p>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-slate-500">
+          {reloading && <Loader2 className="h-4 w-4 animate-spin text-brand" />}
+          <span className="whitespace-nowrap">ปีงบประมาณ</span>
+          <select value={fy} onChange={(e) => setSelFY(Number(e.target.value))} title="เปลี่ยนปีงบประมาณของแดชบอร์ด"
+            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100">
+            {fyOptions.map((y) => <option key={y} value={y}>{y}{y === todayFY ? " (ปัจจุบัน)" : ""}</option>)}
+          </select>
+        </label>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -274,19 +331,19 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />ปีงบ {fy - 1} ช่วงเดียวกัน <b>{compact(sumPrevSame)} บาท</b></span>
             {diffPct !== null && <span className={diffPct >= 0 ? "text-emerald-600" : "text-rose-600"}>ส่วนต่าง {diffPct >= 0 ? "+" : ""}{diffPct.toFixed(1)}%</span>}
           </div>
-          <div className="mt-3"><ValueLineChart cur={cur} prev={prev} currentIdx={idx} /></div>
+          <div className="mt-3"><ValueLineChart cur={cur} prev={prev} currentIdx={idx} months={fyMonths(data.fiscalStartMonth)} /></div>
         </Card>
 
         <Card className="p-5 xl:col-span-4">
           <div className="mb-5 flex items-baseline gap-2">
             <h3 className="m-0 text-base font-bold text-slate-800">สถานะใบเบิก</h3>
-            <span className="text-xs text-slate-400">{isStaff ? "ทั้งระบบ" : "ของฉัน"}</span>
+            <span className="text-xs text-slate-400">{isStaff ? "ทั้งระบบ" : "ของฉัน"} · ปีงบ {fy}</span>
           </div>
           <StatusDonut data={donut} onClick={() => go(approvalsOr("history"))} />
-          {data.totalRequisitions > 0 && (
+          {donutTotal > 0 && (
             <div className="mt-6 grid grid-cols-3 gap-3 border-t border-slate-100 pt-5 text-center">
-              <div><div className="text-xl font-bold text-brand-700">{((data.completed / data.totalRequisitions) * 100).toFixed(1)}%</div><div className="text-[11px] text-slate-500">เสร็จสิ้น</div></div>
-              <div><div className="text-xl font-bold text-amber-600">{fmtNumber(data.waitingCount)}</div><div className="text-[11px] text-slate-500">รอดำเนินการ</div></div>
+              <div><div className="text-xl font-bold text-brand-700">{((donut[3].value / donutTotal) * 100).toFixed(1)}%</div><div className="text-[11px] text-slate-500">เสร็จสิ้น</div></div>
+              <div><div className="text-xl font-bold text-amber-600">{fmtNumber(donut[0].value + donut[1].value + donut[2].value)}</div><div className="text-[11px] text-slate-500">รอดำเนินการ</div></div>
               <div><div className="text-xl font-bold text-slate-500">{fmtNumber(donut[4].value)}</div><div className="text-[11px] text-slate-500">ปฏิเสธ</div></div>
             </div>
           )}
@@ -339,6 +396,22 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
           </div>
         </Card>
       </div>
+
+      {isStaff && (
+        <Card className="mt-4 p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="m-0 flex items-center gap-2 text-base font-bold text-slate-800"><Building2 className="h-[18px] w-[18px] text-brand" />หน่วยงานที่เบิกพัสดุ</h3>
+              <span className="text-xs text-slate-400">ปีงบ {fy} · เรียงตามมูลค่าจ่ายสูงสุด{data.departmentCount > 10 ? ` · 10 อันดับแรกจาก ${fmtNumber(data.departmentCount)} หน่วยงาน` : ""}</span>
+            </div>
+            <div className="flex items-center gap-4">
+              <span className="text-xs text-slate-500">รวมทั้งปีงบ <b className="text-slate-800">{fmtBaht(data.departmentTotal || 0)}</b> บาท</span>
+              <button type="button" onClick={() => go("reports")} className="flex cursor-pointer items-center gap-1 border-none bg-transparent text-xs font-semibold text-brand-700 hover:underline">ดูรายงาน <ArrowUpRight className="h-3.5 w-3.5" /></button>
+            </div>
+          </div>
+          {data.departmentRanking?.length ? <DepartmentRanking rows={data.departmentRanking} total={data.departmentTotal || 0} /> : <div className="py-6 text-center text-sm text-slate-400">ยังไม่มีการเบิกในปีงบนี้</div>}
+        </Card>
+      )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
