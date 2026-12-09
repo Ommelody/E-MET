@@ -26,7 +26,7 @@ export const authApi = {
   login: (username: string, password: string) =>
     request<User>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   register: (payload: RegisterPayload) =>
-    request<{ success: boolean }>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+    request<{ success: boolean; pending?: boolean }>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   updateProfile: (payload: Partial<User> & { password?: string }) =>
     request<{ success: boolean }>("/auth/profile", { method: "PUT", body: JSON.stringify(payload) }),
 };
@@ -116,17 +116,19 @@ export const settingsApi = {
 export const adminApi = {
   users: (actor: User) => request<any[]>(`/admin/users${qs({ actorRole: actor.role })}`),
   updateUser: (username: string, actor: User, body: any) =>
-    request<any>(`/admin/users/${username}`, { method: "PUT", body: JSON.stringify({ ...body, actorRole: actor.role }) }),
+    request<any>(`/admin/users/${username}`, { method: "PUT", body: JSON.stringify({ ...body, actorRole: actor.role, actorUsername: actor.username, actorName: actor.name }) }),
   deleteUser: (username: string, actor: User) =>
     request<any>(`/admin/users/${username}${qs({ actorRole: actor.role, actorUsername: actor.username })}`, { method: "DELETE" }),
   departments: (actor: User) => request<any[]>(`/admin/departments${qs({ actorRole: actor.role })}`),
   addDepartment: (actor: User, name: string) =>
     request<any>("/admin/departments", { method: "POST", body: JSON.stringify({ name, actorRole: actor.role }) }),
+  updateDepartment: (actor: User, id: number, name: string) =>
+    request<{ success: boolean; movedUsers: number }>(`/admin/departments/${id}`, { method: "PUT", body: JSON.stringify({ name, actorRole: actor.role, actorUsername: actor.username, actorName: actor.name }) }),
   removeDepartment: (actor: User, id: number) =>
     request<any>(`/admin/departments/${id}${qs({ actorRole: actor.role })}`, { method: "DELETE" }),
 };
 
-export interface MenuBadges { approvals: { manager: number; stock: number; total: number }; history: number; lowStock?: number }
+export interface MenuBadges { approvals: { manager: number; stock: number; total: number }; history: number; lowStock?: number; pendingUsers?: number; accountDisabled?: boolean }
 export const badgesApi = {
   get: (user: User, since?: string, stock?: boolean) =>
     request<MenuBadges>(`/badges${qs({ username: user.username, role: user.role, since, stock: stock ? "1" : undefined })}`),

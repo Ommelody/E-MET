@@ -15,3 +15,8 @@
   },
   "include": ["src", "server"]
 }
+
+## users.status (2026-12-09)
+`alter table users add column status text not null default 'active' check (status in ('active','pending','inactive'));`
+- `pending` = สมัครเองแล้ว รอ Admin อนุมัติ (เข้าสู่ระบบไม่ได้)
+- `inactive` = Admin ปิดการใช้งาน (เข้าสู่ระบบไม่ได้ และถูกออกจากระบบภายใน ~30 วินาที)

@@ -27,7 +27,7 @@ badgesRouter.get("/", async (req, res) => {
     const isStaff = STAFF_ROLES.includes(role);
     const sinceOk = since && !isNaN(Date.parse(since));
 
-    const [manager, stockPending, myUpdates, lowStock] = await Promise.all([
+    const [manager, stockPending, myUpdates, lowStock, pendingUsers, me] = await Promise.all([
       canManager ? countReq((q) => q.eq("status", "Pending Manager Approval")) : 0,
       isStaff ? countReq((q) => q.eq("status", "Pending Stock Approval")) : 0,
       // ใบเบิกของฉันที่สถานะเปลี่ยน (อนุมัติ / จ่าย / ปฏิเสธ) หลังเปิดดูประวัติครั้งล่าสุด
@@ -35,15 +35,30 @@ badgesRouter.get("/", async (req, res) => {
         ? countReq((q) => q.eq("requested_by", username).neq("status", "Pending Manager Approval").gt("updated_at", new Date(since).toISOString()))
         : 0,
       isStaff && stock === "1" ? countLowStock() : null,
+      // ผู้สมัครใหม่ที่รอ Admin อนุมัติ
+      role === "Admin" ? countUsers((q) => q.eq("status", "pending")) : 0,
+      // สถานะบัญชีของผู้ใช้เอง — ถูกปิดการใช้งานแล้วให้หน้าเว็บออกจากระบบ
+      db.from("users").select("status").eq("username", username).maybeSingle(),
     ]);
+    const myStatus = me?.data?.status;
+    if (!me?.error && (!me?.data || myStatus === "inactive" || myStatus === "pending")) {
+      return res.json({ approvals: { manager: 0, stock: 0, total: 0 }, history: 0, pendingUsers: 0, accountDisabled: true });
+    }
 
     res.json({
       approvals: { manager, stock: stockPending, total: manager + stockPending },
       history: myUpdates,
+      pendingUsers,
       ...(lowStock == null ? {} : { lowStock }),
     });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
+
+async function countUsers(build: (q: any) => any): Promise<number> {
+  const { count, error } = await build(db.from("users").select("username", { count: "exact", head: true }));
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
 
 // วัสดุที่คงเหลือ <= จุดสั่งซื้อขั้นต่ำ (นิยามเดียวกับแดชบอร์ด) — PostgREST เทียบ 2 คอลัมน์ไม่ได้ จึงดึงเฉพาะ 2 คอลัมน์มานับ
 async function countLowStock(): Promise<number> {

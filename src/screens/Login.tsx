@@ -12,6 +12,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [departments, setDepartments] = useState<string[]>([]);
 
   // login fields
@@ -30,6 +31,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setNotice("");
     setLoading(true);
     try {
       const user = await authApi.login(username, password);
@@ -56,6 +58,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       setUsername(regUsername);
       setPassword("");
       setError("");
+      setNotice("ลงทะเบียนสำเร็จ บัญชีของคุณรอผู้ดูแลระบบอนุมัติก่อนเข้าใช้งาน");
     } catch (err) {
       setError(err instanceof Error ? err.message : "ลงทะเบียนไม่สำเร็จ");
     } finally {
@@ -218,6 +221,11 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
                       </button>
                     </div>
                   </div>
+                  {notice && !error && (
+                    <p className="m-0 rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-center text-xs font-semibold text-emerald-700">
+                      {notice}
+                    </p>
+                  )}
                   {error && (
                     <p className="m-0 rounded-lg border border-rose-100 bg-rose-50 p-2 text-center text-xs font-semibold text-rose-600">
                       {error}
