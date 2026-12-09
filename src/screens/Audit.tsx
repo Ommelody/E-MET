@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2 } from "lucide-react";
+import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
@@ -15,6 +15,7 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   GOODS_RECEIPT: { label: "รับเข้าคลัง", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },
+  SETTINGS_UPDATE: { label: "แก้ไขตั้งค่าระบบ", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
 };
 
 const ACTIONS = ["-- All --", ...Object.keys(ACTION_META)];
