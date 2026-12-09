@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Search, FileText, FileDown, Eye, ClipboardList, Printer, MessageCircle } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, fmtDate, fmtDateTime, statusLabel, STATUS_STYLES, STATUS_LABELS } from "../lib/format";
-import { Button, Card, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
+import { Button, Card, inputClass, Modal, FiscalYearSelect, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
 import type { User } from "../types";
 
 export default function History({ user, onChat }: { user: User; onChat?: (reqId: string) => void }) {
@@ -51,6 +51,7 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
             <option value="">ทุกสถานะ</option>
             {Object.keys(STATUS_LABELS).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
+          <FiscalYearSelect className="max-w-[200px]" start={filters.startDate} end={filters.endDate} onPick={(startDate, endDate) => setFilters({ ...filters, startDate, endDate })} />
           <input type="date" className={inputClass + " max-w-[160px]"} value={filters.startDate} onChange={(e) => setFilters({ ...filters, startDate: e.target.value })} />
           <input type="date" className={inputClass + " max-w-[160px]"} value={filters.endDate} onChange={(e) => setFilters({ ...filters, endDate: e.target.value })} />
           <Button onClick={load}><Search className="h-4 w-4" />ค้นหา</Button>
