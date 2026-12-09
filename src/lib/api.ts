@@ -103,6 +103,16 @@ export const announcementsApi = {
     request<any>("/announcements", { method: "PUT", body: JSON.stringify({ actorRole: actor.role, value }) }),
 };
 
+export const settingsApi = {
+  get: () => request<{ settings: any; defaults: any; docLabels: Record<string, string> }>("/settings"),
+  nextNumbers: (actor: User) => request<Record<string, string>>(`/settings/next-numbers${qs({ actorRole: actor.role })}`),
+  update: (actor: User, value: any) =>
+    request<{ success: boolean; settings: any }>("/settings", {
+      method: "PUT",
+      body: JSON.stringify({ actorRole: actor.role, actor: actor.username, actorName: actor.name, value }),
+    }),
+};
+
 export const adminApi = {
   users: (actor: User) => request<any[]>(`/admin/users${qs({ actorRole: actor.role })}`),
   updateUser: (username: string, actor: User, body: any) =>

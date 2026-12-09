@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshCw, Loader2 } from "lucide-react";
 import * as XLSX from "xlsx";
-import { purchasingApi, reportsApi } from "../lib/api";
+import { purchasingApi, reportsApi, settingsApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast } from "../ui";
 import type { User } from "../types";
@@ -20,13 +20,24 @@ export default function Purchasing({ user }: { user: User }) {
 
   useEffect(() => { reportsApi.categories().then(setCategories).catch(() => setCategories([])); }, []);
 
-  const run = async () => {
+  const run = async (params = p) => {
     setLoading(true);
-    try { setData(await purchasingApi.reorder(p)); }
+    try { setData(await purchasingApi.reorder(params)); }
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }
     finally { setLoading(false); }
   };
-  useEffect(() => { run(); /* eslint-disable-next-line */ }, []);
+  // ค่าเริ่มต้นมาจาก "ตั้งค่าระบบ" (ถ้าโหลดไม่ได้ ใช้ค่าเดิม)
+  useEffect(() => {
+    settingsApi.get()
+      .then((r) => {
+        const d = r.settings?.purchasing;
+        if (!d) return run();
+        const np = { ...p, lookbackDays: String(d.lookbackDays), leadTimeDays: String(d.leadTimeDays), safetyDays: String(d.safetyDays), reviewDays: String(d.reviewDays) };
+        setP(np); run(np);
+      })
+      .catch(() => run());
+    /* eslint-disable-next-line */
+  }, []);
 
   const openEdit = (row: any) => {
     setEditItem(row);
@@ -75,7 +86,7 @@ export default function Purchasing({ user }: { user: User }) {
           <Field label="หมวดหมู่"><select className={inputClass} value={p.category} onChange={(e) => setP({ ...p, category: e.target.value })}><option value="">ทั้งหมด</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
           <Field label="แสดงผล"><select className={inputClass} value={p.onlyNeeded} onChange={(e) => setP({ ...p, onlyNeeded: e.target.value })}><option value="1">เฉพาะที่ต้องสั่งซื้อ</option><option value="0">ทุกรายการ</option></select></Field>
         </div>
-        <div className="mt-4 flex justify-end"><Button onClick={run} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
+        <div className="mt-4 flex justify-end"><Button onClick={() => run()} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
       </Card>
 
       {/* สรุป */}
