@@ -3,7 +3,8 @@ import { Play, Printer, FileSpreadsheet, FolderOpen, Loader2, ChevronLeft, Chevr
 import * as XLSX from "xlsx";
 import { reportsApi, authApi } from "../lib/api";
 import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast } from "../ui";
+import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect } from "../ui";
+import { fiscalRange, fiscalYearOf, matchFiscalYear, monthsBetween, thMonthLabel } from "../lib/fiscal";
 import type { User } from "../types";
 
 const REPORT_TYPES = [
@@ -17,7 +18,70 @@ const REPORT_TYPES = [
   { id: "stockMovement", name: "8. ความเคลื่อนไหวสต๊อก (Stock Movement)", dated: true },
   { id: "stockOnhand", name: "9. ยอดคงเหลือปัจจุบัน (Stock On-hand)", dated: false },
   { id: "stockCount", name: "10. ใบนับสต๊อก (Stock Count Sheet)", dated: false },
-];
+  // สรุปจากข้อมูลใบจ่ายสำเร็จ (รายงาน 1) — รวมยอดฝั่งเบราว์เซอร์
+  { id: "summaryByDepartment", name: "11. สรุปการจ่ายพัสดุรายแผนก (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
+  { id: "summaryByItem", name: "12. สรุปการจ่ายพัสดุรายรายการ (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
+  { id: "summaryByMonth", name: "13. สรุปการจ่ายพัสดุรายเดือน (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
+] as { id: string; name: string; dated: boolean; source?: string; summary?: boolean }[];
+
+// ── รวมยอดรายงานสรุป จากแถวของรายงาน "ใบจ่ายพัสดุสำเร็จ" ──────────
+const TOTAL = "รวมทั้งสิ้น";
+const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 10000) / 100 : 0);
+const AGG: Record<string, (rows: any[], f: any) => any[]> = {
+  summaryByDepartment: (rows) => {
+    const g: Record<string, { reqs: Set<string>; lines: number; value: number }> = {};
+    rows.forEach((r) => {
+      const k = r.department || "(ไม่ระบุแผนก)";
+      g[k] ||= { reqs: new Set(), lines: 0, value: 0 };
+      g[k].reqs.add(r.requisitionId); g[k].lines++; g[k].value += Number(r.totalValue) || 0;
+    });
+    const total = Object.values(g).reduce((s, x) => s + x.value, 0);
+    const out = Object.entries(g).sort((a, b) => b[1].value - a[1].value).map(([k, x]) => ({
+      "แผนก": k, "จำนวนใบเบิก": x.reqs.size, "จำนวนรายการ": x.lines, "มูลค่าจ่าย (บาท)": Math.round(x.value * 100) / 100, "สัดส่วน (%)": pct(x.value, total),
+    }));
+    if (out.length) out.push({ "แผนก": TOTAL, "จำนวนใบเบิก": new Set(rows.map((r) => r.requisitionId)).size, "จำนวนรายการ": rows.length, "มูลค่าจ่าย (บาท)": Math.round(total * 100) / 100, "สัดส่วน (%)": 100 });
+    return out;
+  },
+  summaryByItem: (rows) => {
+    const g: Record<string, { code: string; name: string; unit: string; qty: number; value: number; deps: Set<string>; reqs: Set<string> }> = {};
+    rows.forEach((r) => {
+      const k = `${r.itemCode}|${r.itemName}`;
+      g[k] ||= { code: r.itemCode, name: r.itemName, unit: r.unit, qty: 0, value: 0, deps: new Set(), reqs: new Set() };
+      g[k].qty += Number(r.dispensedQuantity) || 0; g[k].value += Number(r.totalValue) || 0;
+      g[k].deps.add(r.department); g[k].reqs.add(r.requisitionId);
+    });
+    const total = Object.values(g).reduce((s, x) => s + x.value, 0);
+    const out: any[] = Object.values(g).sort((a, b) => b.value - a.value).map((x) => ({
+      "รหัสพัสดุ": x.code, "ชื่อพัสดุ": x.name, "หน่วย": x.unit, "จำนวนจ่ายรวม": x.qty, "มูลค่าจ่าย (บาท)": Math.round(x.value * 100) / 100,
+      "สัดส่วน (%)": pct(x.value, total), "จำนวนแผนกที่เบิก": x.deps.size, "จำนวนใบเบิก": x.reqs.size,
+    }));
+    if (out.length) out.push({ "รหัสพัสดุ": "", "ชื่อพัสดุ": TOTAL, "หน่วย": "", "จำนวนจ่ายรวม": "", "มูลค่าจ่าย (บาท)": Math.round(total * 100) / 100, "สัดส่วน (%)": 100, "จำนวนแผนกที่เบิก": new Set(rows.map((r) => r.department)).size, "จำนวนใบเบิก": new Set(rows.map((r) => r.requisitionId)).size });
+    return out;
+  },
+  summaryByMonth: (rows, f) => {
+    const g: Record<string, { reqs: Set<string>; lines: number; value: number }> = {};
+    rows.forEach((r) => {
+      const k = String(r.requisitionDate || "").slice(0, 7);
+      if (!k) return;
+      g[k] ||= { reqs: new Set(), lines: 0, value: 0 };
+      g[k].reqs.add(r.requisitionId); g[k].lines++; g[k].value += Number(r.totalValue) || 0;
+    });
+    // แสดงครบทุกเดือนในช่วงที่เลือก (เดือนที่ไม่มีการจ่ายเป็น 0)
+    const keys = f.startDate && f.endDate ? monthsBetween(f.startDate, f.endDate) : Object.keys(g).sort();
+    Object.keys(g).forEach((k) => { if (!keys.includes(k)) keys.push(k); });
+    keys.sort();
+    const thisMonth = todayISO().slice(0, 7);
+    let cum = 0;
+    const out: any[] = keys.map((k) => {
+      const x = g[k] || { reqs: new Set(), lines: 0, value: 0 };
+      cum += x.value;
+      const future = k > thisMonth; // เดือนที่ยังมาไม่ถึง ไม่แสดงยอดสะสม
+      return { "เดือน": thMonthLabel(k), "จำนวนใบเบิก": x.reqs.size, "จำนวนรายการ": x.lines, "มูลค่าจ่าย (บาท)": Math.round(x.value * 100) / 100, "มูลค่าสะสม (บาท)": future ? "" : Math.round(cum * 100) / 100 };
+    });
+    if (out.length) out.push({ "เดือน": TOTAL, "จำนวนใบเบิก": new Set(rows.map((r) => r.requisitionId)).size, "จำนวนรายการ": rows.length, "มูลค่าจ่าย (บาท)": Math.round(cum * 100) / 100, "มูลค่าสะสม (บาท)": "" });
+    return out;
+  },
+};
 
 // นิยาม header + วิธี map แต่ละ row เป็น array cell ของแต่ละรายงาน
 const SPEC: Record<string, { headers: string[]; map: (r: any) => any[] }> = {
@@ -62,6 +126,24 @@ const SPEC: Record<string, { headers: string[]; map: (r: any) => any[] }> = {
     map: (r: any) => [r.code, r.name, r.location, r.unit, fmtNumber(r.quantity), "", ""],
   },
 };
+
+// รายงานสรุป: คอลัมน์ตาม key ของแถวที่ AGG สร้าง
+const numCell = (v: any) => (v === "" ? "" : fmtNumber(v));
+const bahtCell = (v: any) => (v === "" ? "" : fmtBaht(v));
+Object.assign(SPEC, {
+  summaryByDepartment: {
+    headers: ["แผนก", "จำนวนใบเบิก", "จำนวนรายการ", "มูลค่าจ่าย (บาท)", "สัดส่วน (%)"],
+    map: (r: any) => [r["แผนก"], numCell(r["จำนวนใบเบิก"]), numCell(r["จำนวนรายการ"]), bahtCell(r["มูลค่าจ่าย (บาท)"]), `${r["สัดส่วน (%)"]}%`],
+  },
+  summaryByItem: {
+    headers: ["รหัสพัสดุ", "ชื่อพัสดุ", "หน่วย", "จำนวนจ่ายรวม", "มูลค่าจ่าย (บาท)", "สัดส่วน (%)", "จำนวนแผนกที่เบิก", "จำนวนใบเบิก"],
+    map: (r: any) => [r["รหัสพัสดุ"], r["ชื่อพัสดุ"], r["หน่วย"], numCell(r["จำนวนจ่ายรวม"]), bahtCell(r["มูลค่าจ่าย (บาท)"]), `${r["สัดส่วน (%)"]}%`, numCell(r["จำนวนแผนกที่เบิก"]), numCell(r["จำนวนใบเบิก"])],
+  },
+  summaryByMonth: {
+    headers: ["เดือน", "จำนวนใบเบิก", "จำนวนรายการ", "มูลค่าจ่าย (บาท)", "มูลค่าสะสม (บาท)"],
+    map: (r: any) => [r["เดือน"], numCell(r["จำนวนใบเบิก"]), numCell(r["จำนวนรายการ"]), bahtCell(r["มูลค่าจ่าย (บาท)"]), bahtCell(r["มูลค่าสะสม (บาท)"])],
+  },
+});
 
 const TIME_PRESETS = [
   { label: "☀️ ทั้งวัน", s: "00:00", e: "23:59" },
@@ -114,7 +196,7 @@ export default function Reports({ user }: { user: User }) {
   const [loading, setLoading] = useState(false);
   const [ran, setRan] = useState(false);
   const [page, setPage] = useState(1);
-  const pageSize = 12;
+  const pageSize = REPORT_TYPES.find((r) => r.id === type)?.summary ? 50 : 12;
   const [quick, setQuick] = useState<any>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   // เงื่อนไขที่ใช้ตอนกดสร้างรายงานล่าสุด (ใช้แสดงหัวกระดาษตอนพิมพ์)
@@ -140,8 +222,9 @@ export default function Reports({ user }: { user: User }) {
       const filters: any = noDate
         ? { category, location }
         : { department, startDate, endDate, startTime, endTime };
-      const endpoint = type === "stockCount" ? "stockOnhand" : type;
-      const data = await reportsApi.run(endpoint, filters);
+      const endpoint = type === "stockCount" ? "stockOnhand" : meta?.source || type;
+      let data = await reportsApi.run(endpoint, filters);
+      if (AGG[type]) data = AGG[type](data || [], filters);
       setRanFilters(filters);
       setRaw(data || []);
       setRows((data || []).map((r) => SPEC[type].map(r)));
@@ -167,6 +250,8 @@ export default function Reports({ user }: { user: User }) {
     const f = ranFilters || {};
     const parts: string[] = [];
     if (meta?.dated) {
+      const fy = matchFiscalYear(f.startDate, f.endDate);
+      if (fy) parts.push(`ปีงบประมาณ ${fy}`);
       parts.push(`ช่วงวันที่ ${thDate(f.startDate) || "-"} ${f.startTime || ""} ถึง ${thDate(f.endDate) || "-"} ${f.endTime || ""}`);
       parts.push(`แผนก: ${f.department ? esc(f.department) : "ทุกแผนก"}`);
     } else {
@@ -311,7 +396,14 @@ export default function Reports({ user }: { user: User }) {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           <label className="block lg:col-span-2">
             <span className="mb-1.5 block text-xs font-semibold text-slate-600">ประเภทรายงาน *</span>
-            <select className={inputClass} value={type} onChange={(e) => { setType(e.target.value); setRows([]); setRan(false); }}>
+            <select className={inputClass} value={type} onChange={(e) => {
+              const t = e.target.value;
+              setType(t); setRows([]); setRan(false);
+              // รายงานสรุป: ถ้ายังไม่ได้เลือกปีงบ ตั้งเป็นปีงบปัจจุบันให้
+              if (REPORT_TYPES.find((r) => r.id === t)?.summary && !matchFiscalYear(startDate, endDate)) {
+                const r = fiscalRange(fiscalYearOf()); setStartDate(r.start); setEndDate(r.end);
+              }
+            }}>
               <option value="">-- เลือกประเภทรายงาน --</option>
               {REPORT_TYPES.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
@@ -337,9 +429,10 @@ export default function Reports({ user }: { user: User }) {
 
           {meta && meta.dated && (
             <>
+              <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ปีงบประมาณ</span><FiscalYearSelect start={startDate} end={endDate} onPick={(s, e) => { setStartDate(s); setEndDate(e); }} /></label>
               <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่</span><input type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
               <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่</span><input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
-              <div className="md:col-span-2 lg:col-span-4 border-t border-slate-100 pt-3">
+              {!meta.summary && <div className="md:col-span-2 lg:col-span-4 border-t border-slate-100 pt-3">
                 <span className="mb-2 block text-[11px] font-bold uppercase text-slate-500">⏰ ช่วงเวลาในวัน</span>
                 <div className="flex flex-wrap items-end gap-2">
                   {TIME_PRESETS.map((p) => (
@@ -349,7 +442,7 @@ export default function Reports({ user }: { user: User }) {
                   <input type="time" className={inputClass + " w-32"} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
                   <input type="time" className={inputClass + " w-32"} value={endTime} onChange={(e) => setEndTime(e.target.value)} />
                 </div>
-              </div>
+              </div>}
             </>
           )}
         </div>

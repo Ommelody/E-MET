@@ -3,7 +3,7 @@ import { FileSpreadsheet, Play, Loader2, FolderOpen, PackageCheck } from "lucide
 import * as XLSX from "xlsx";
 import { reportsApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast } from "../ui";
+import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect } from "../ui";
 
 // ลำดับคอลัมน์ตรงกับเทมเพลต SAP (A–N)
 const SAP_COLS = [
@@ -56,7 +56,7 @@ export default function GoodIssueSAP() {
       <PageHeader title="Good Issue SAP" subtitle="สรุปเฉพาะรายการที่จ่ายออก ตามหมวดวัสดุ — ส่งออกไฟล์ตามรูปแบบ SAP (คลัง 17OSS)" />
 
       <Card className="mb-4 p-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto_auto_auto] md:items-end">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto_auto_auto_auto] md:items-end">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold text-slate-600">หมวดวัสดุ</span>
             <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -64,6 +64,7 @@ export default function GoodIssueSAP() {
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
+          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ปีงบประมาณ</span><FiscalYearSelect start={startDate} end={endDate} onPick={(s, e) => { setStartDate(s); setEndDate(e); }} /></label>
           <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่จ่าย</span><input type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
           <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่จ่าย</span><input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
           <Button onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
