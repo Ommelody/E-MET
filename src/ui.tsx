@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
 import { X, Check, AlertTriangle, Info, Loader2 } from "lucide-react";
+import { fiscalRange, fiscalYearOptions, matchFiscalYear } from "./lib/fiscal";
 
 /* ── ปุ่ม ─────────────────────────────────────────────────── */
 export function Button({
@@ -43,6 +44,22 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span className="mb-1.5 block text-xs font-semibold text-slate-600">{label}</span>
       {children}
     </label>
+  );
+}
+
+/* ── เลือกปีงบประมาณ → เติมช่วงวันที่ให้ (1 ต.ค. – 30 ก.ย.) ───────── */
+export function FiscalYearSelect({ start, end, onPick, className = "" }: {
+  start: string; end: string; onPick: (start: string, end: string) => void; className?: string;
+}) {
+  const matched = matchFiscalYear(start, end);
+  const years = fiscalYearOptions(5);
+  if (matched && !years.includes(matched)) years.push(matched);
+  return (
+    <select className={inputClass + " " + className} value={matched ?? ""} title="เลือกปีงบประมาณ (1 ต.ค. – 30 ก.ย.)"
+      onChange={(e) => { if (!e.target.value) return; const r = fiscalRange(Number(e.target.value)); onPick(r.start, r.end); }}>
+      <option value="">ปีงบประมาณ: กำหนดเอง</option>
+      {years.map((y) => <option key={y} value={y}>ปีงบประมาณ {y}</option>)}
+    </select>
   );
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, UserRound, ChevronDown,
+  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -19,6 +19,7 @@ import GoodsReceipt from "./screens/GoodsReceipt";
 import StockCount from "./screens/StockCount";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
+import SystemSettings from "./screens/Settings";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
@@ -31,7 +32,7 @@ const STORAGE_KEY = "thamc_user";
 const ROLE_LABEL: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
-type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "profile" | "chat";
+type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "profile" | "chat";
 
 interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
 
@@ -51,6 +52,7 @@ const NAV: NavItem[] = [
   { id: "good-issue-sap", label: "Good Issue SAP", icon: FileSpreadsheet, roles: ["Admin", "Manager", "Staff"], group: "รายงานและข้อมูล" },
   { id: "audit", label: "บันทึกการใช้งาน", icon: ScrollText, roles: ["Admin"], group: "ตั้งค่าระบบ" },
   { id: "admin", label: "ผู้ดูแลระบบ", icon: Shield, roles: ["Admin"], group: "ตั้งค่าระบบ" },
+  { id: "settings", label: "ตั้งค่าระบบ", icon: SettingsIcon, roles: ["Admin"], group: "ตั้งค่าระบบ" },
 ];
 
 const ALL_TABS: TabId[] = [...NAV.map((n) => n.id), "profile"];
@@ -293,6 +295,7 @@ export default function App() {
       case "purchasing": return <Purchasing user={user} />;
       case "audit": return <Audit user={user} />;
       case "admin": return <Admin user={user} />;
+      case "settings": return <SystemSettings user={user} />;
       case "profile": return <Profile user={user} onUpdate={setAndStore} />;
       default: return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
     }

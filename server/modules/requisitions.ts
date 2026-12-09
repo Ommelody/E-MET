@@ -284,7 +284,7 @@ async function approveRequisition(
           notesForItem: ci.itemNote || "",
         });
       }
-      const giPrefix = isFulfillBackorder ? "GI2" : "GI1";
+      const giPrefix = isFulfillBackorder ? ("GI2" as const) : ("GI1" as const);
       const goodsIssueId = await generateGoodsIssueId(giPrefix);
       const title = isFulfillBackorder ? "ใบจ่ายวัสดุค้างจ่าย" : "ใบจ่ายวัสดุ";
       const header = { id: req.id, date: req.date, purpose: req.purpose, requestorName: req.requestor_name,

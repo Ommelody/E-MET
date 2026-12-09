@@ -1,40 +1,80 @@
 import { db } from "../supabase";
 
-/** REQ-YYNNNN (running ต่อปี, ดูจาก id ล่าสุด) */
-export async function generateRequisitionId(): Promise<string> {
-  const yy = new Date().getFullYear().toString().slice(-2);
-  const prefix = `REQ-${yy}`;
+import { getSettings, docPeriod, formatDocNumber, type DocType, type SystemSettings } from "./settings";
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
+
+/**
+ * เลขที่ใบเบิก — รูปแบบตาม "ตั้งค่าระบบ" (ค่าเริ่มต้น REQ-YYNNNN, เริ่มนับใหม่ทุกปี)
+ * running ดูจากเลขที่ล่าสุดของรอบเดียวกันในตาราง requisitions
+ */
+export async function generateRequisitionId(settings?: SystemSettings): Promise<string> {
+  const s = settings || (await getSettings());
+  const cfg = s.docNumbers.REQ;
+  const { head } = docPeriod(cfg, s.fiscalYearStartMonth);
+  const last = await lastRequisitionRun(head, cfg.runDigits);
+  let next = last + 1;
+  // กันเลขชน (เช่น เลขรันเกินจำนวนหลักที่ตั้งไว้)
+  for (let i = 0; i < 20; i++) {
+    const id = head + String(next).padStart(cfg.runDigits, "0");
+    const { data } = await db.from("requisitions").select("id").eq("id", id).limit(1);
+    if (!data || data.length === 0) return id;
+    next++;
+  }
+  throw new Error("ไม่สามารถออกเลขที่ใบเบิกได้ กรุณาตรวจสอบการตั้งค่าเลขที่เอกสาร");
+}
+
+async function lastRequisitionRun(head: string, digits: number): Promise<number> {
   const { data, error } = await db
     .from("requisitions")
     .select("id")
-    .like("id", `${prefix}%`)
+    .like("id", escapeLike(head) + "_".repeat(digits))
     .order("id", { ascending: false })
     .limit(1);
   if (error) throw new Error(error.message);
-  if (!data || data.length === 0) return prefix + "0001";
-  const lastNum = parseInt(data[0].id.slice(prefix.length)) || 0;
-  return prefix + (lastNum + 1).toString().padStart(4, "0");
+  if (!data || data.length === 0) return 0;
+  return parseInt(data[0].id.slice(head.length)) || 0;
 }
 
-/** ใบจ่าย: <PREFIX>-YYNNNN โดยใช้ตาราง id_counters (atomic ต่อ prefix+ปี) */
-export async function generateGoodsIssueId(prefix: string): Promise<string> {
-  const yy = new Date().getFullYear().toString().slice(-2);
+/**
+ * เลขที่ใบจ่าย (GI1 = ใบจ่ายวัสดุ, GI2 = ใบจ่ายค้างจ่าย) — ใช้ตาราง id_counters
+ * key = (prefix ที่ตั้งไว้, รอบ) ค่าเริ่มต้น ("GI1", "26") ตรงกับข้อมูลเดิม → นับต่อได้ทันที
+ */
+export async function generateGoodsIssueId(type: "GI1" | "GI2", settings?: SystemSettings): Promise<string> {
+  const s = settings || (await getSettings());
+  const cfg = s.docNumbers[type];
+  const { periodKey } = docPeriod(cfg, s.fiscalYearStartMonth);
   const { data: row } = await db
     .from("id_counters")
     .select("*")
-    .eq("prefix", prefix)
-    .eq("year", yy)
+    .eq("prefix", cfg.prefix)
+    .eq("year", periodKey)
     .maybeSingle();
 
   let next: number;
   if (!row) {
-    await db.from("id_counters").insert({ prefix, year: yy, last_counter: 1 });
+    await db.from("id_counters").insert({ prefix: cfg.prefix, year: periodKey, last_counter: 1 });
     next = 1;
   } else {
     next = (row.last_counter || 0) + 1;
-    await db.from("id_counters").update({ last_counter: next }).eq("prefix", prefix).eq("year", yy);
+    await db.from("id_counters").update({ last_counter: next }).eq("prefix", cfg.prefix).eq("year", periodKey);
   }
-  return `${prefix}-${yy}${next.toString().padStart(4, "0")}`;
+  return formatDocNumber(cfg, s.fiscalYearStartMonth, next);
+}
+
+/** เลขที่ถัดไปของเอกสารแต่ละประเภท (ดูอย่างเดียว ไม่จองเลข) — ใช้แสดงในหน้าตั้งค่าระบบ */
+export async function peekNextNumbers(s: SystemSettings): Promise<Record<DocType, string>> {
+  const out = {} as Record<DocType, string>;
+  const req = s.docNumbers.REQ;
+  const reqHead = docPeriod(req, s.fiscalYearStartMonth).head;
+  out.REQ = formatDocNumber(req, s.fiscalYearStartMonth, (await lastRequisitionRun(reqHead, req.runDigits)) + 1);
+  for (const t of ["GI1", "GI2"] as const) {
+    const cfg = s.docNumbers[t];
+    const { periodKey } = docPeriod(cfg, s.fiscalYearStartMonth);
+    const { data: row } = await db.from("id_counters").select("last_counter").eq("prefix", cfg.prefix).eq("year", periodKey).maybeSingle();
+    out[t] = formatDocNumber(cfg, s.fiscalYearStartMonth, ((row as any)?.last_counter || 0) + 1);
+  }
+  return out;
 }
 
 /** <PREFIX>-YYMMDDNNNN สำหรับ transaction log รายวัน */
