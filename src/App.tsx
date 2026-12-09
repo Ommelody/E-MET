@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon,
+  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -29,6 +29,7 @@ import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
 
 const STORAGE_KEY = "thamc_user";
+const ROLE_LABEL: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
 type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "profile" | "chat";
@@ -87,6 +88,7 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const { prefs, setTheme, setFont } = useTheme();
   const [chatUnread, setChatUnread] = useState(0);
   const [chatTarget, setChatTarget] = useState<ChatTarget>(null);
@@ -230,12 +232,7 @@ export default function App() {
         ))}
       </nav>
 
-      <div className="border-t border-slate-100 p-3">
-        <button onClick={() => { setAndStore(null); setTab(DEFAULT_TAB, true); }} title={mini ? "ออกจากระบบ" : undefined} className={`flex w-full cursor-pointer items-center gap-3 rounded-[11px] border-none bg-transparent py-2.5 text-left text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 ${mini ? "justify-center px-0" : "px-3"}`}>
-          <LogOut className="h-[18px] w-[18px] shrink-0" />{!mini && "ออกจากระบบ"}
-        </button>
-        {!mini && <div className="mt-2 text-center text-[10.5px] text-slate-400">พัฒนาโดย SAWARiN</div>}
-      </div>
+      {!mini && <div className="border-t border-slate-100 p-3 text-center text-[10.5px] text-slate-400">พัฒนาโดย SAWARiN</div>}
     </div>
   );
 
@@ -339,10 +336,39 @@ export default function App() {
               {unreadBadge("absolute -right-0.5 -top-0.5 ring-2 ring-white")}
             </button>
             {ThemePicker}
-            <button onClick={() => go("profile")} title="โปรไฟล์" className="flex shrink-0 cursor-pointer items-center gap-2 rounded-full border-none bg-transparent p-0 pr-1">
-              <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{user.name.charAt(0)}</span>
-              <span className="hidden max-w-[160px] truncate text-[13px] font-semibold text-slate-700 xl:block">{user.name}</span>
-            </button>
+            <div className="relative shrink-0">
+              <button onClick={() => setProfileOpen((o) => !o)} title="บัญชีผู้ใช้" aria-label="บัญชีผู้ใช้" aria-haspopup="menu" aria-expanded={profileOpen}
+                className={`flex cursor-pointer items-center gap-2 rounded-full border-none p-0 pr-1 transition xl:pr-2 ${profileOpen ? "bg-brand-50" : "bg-transparent hover:bg-brand-50"}`}>
+                <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-brand text-sm font-bold text-white">{user.name.charAt(0)}</span>
+                <span className="hidden max-w-[160px] truncate text-[13px] font-semibold text-slate-700 xl:block">{user.name}</span>
+                <ChevronDown className={`hidden h-4 w-4 text-slate-400 transition xl:block ${profileOpen ? "rotate-180" : ""}`} />
+              </button>
+              {profileOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setProfileOpen(false)} />
+                  <div role="menu" className="absolute right-0 top-11 z-50 w-[248px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,.25)]">
+                    <div className="flex items-center gap-3 border-b border-slate-100 bg-brand-50/60 px-4 py-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-base font-bold text-white">{user.name.charAt(0)}</span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-slate-800">{user.name}</div>
+                        <div className="truncate text-xs text-slate-500">{[ROLE_LABEL[user.role] || user.role, user.department].filter(Boolean).join(" · ")}</div>
+                      </div>
+                    </div>
+                    <div className="p-1.5">
+                      <button role="menuitem" onClick={() => { setProfileOpen(false); go("profile"); }}
+                        className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-brand-50 hover:text-brand-800">
+                        <UserRound className="h-[18px] w-[18px] shrink-0" />ดูโปรไฟล์
+                      </button>
+                      <div className="mx-2 my-1 border-t border-slate-100" />
+                      <button role="menuitem" onClick={() => { setProfileOpen(false); setAndStore(null); setTab(DEFAULT_TAB, true); }}
+                        className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700">
+                        <LogOut className="h-[18px] w-[18px] shrink-0" />ออกจากระบบ
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </header>
           <main className="mx-auto w-full max-w-7xl flex-1 p-5 pb-24 sm:p-8 lg:pb-8">{render()}</main>
         </div>
