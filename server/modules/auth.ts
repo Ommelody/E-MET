@@ -30,7 +30,7 @@ authRouter.post("/login", async (req, res) => {
 
   const { data: user, error } = await db
     .from("users")
-    .select("username,password,name,department,role")
+    .select("username,password,name,department,role,status")
     .eq("username", username)
     .maybeSingle();
 
@@ -38,6 +38,14 @@ authRouter.post("/login", async (req, res) => {
 
   if (!user || !(await verifyPassword(password, user.password))) {
     return res.status(401).json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
+  }
+
+  // บัญชีใหม่ต้องรอ Admin อนุมัติ / บัญชีที่ถูกปิดใช้งานเข้าระบบไม่ได้
+  if (user.status === "pending") {
+    return res.status(403).json({ error: "บัญชีของคุณรอผู้ดูแลระบบอนุมัติ กรุณาติดต่อผู้ดูแลระบบ" });
+  }
+  if (user.status === "inactive") {
+    return res.status(403).json({ error: "บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ" });
   }
 
   // อัปเกรดรหัสผ่านรูปแบบเก่าเป็น bcrypt แบบเงียบ ๆ เบื้องหลัง
@@ -59,7 +67,7 @@ authRouter.post("/login", async (req, res) => {
 
 // ── ลงทะเบียนผู้ใช้ใหม่ ────────────────────────────────────────
 authRouter.post("/register", async (req, res) => {
-  const { username, password, name, department, role } = req.body ?? {};
+  const { username, password, name, department } = req.body ?? {};
   if (!username || !password || !name || !department) {
     return res.status(400).json({ error: "กรอกข้อมูลไม่ครบ" });
   }
@@ -78,11 +86,14 @@ authRouter.post("/register", async (req, res) => {
     password: await hashPassword(password),
     name,
     department,
-    role: role || "User",
+    // สมัครเองได้เฉพาะสิทธิ์ User และต้องรอ Admin อนุมัติก่อนเข้าใช้งาน
+    role: "User",
+    status: "pending",
   });
   if (error) return res.status(500).json({ error: error.message });
 
-  res.json({ success: true });
+  logAudit({ actor: username, actorName: name, actorRole: "User", action: "REGISTER", entityType: "user", entityId: username, detail: `สมัครใช้งาน (${department}) รออนุมัติ` });
+  res.json({ success: true, pending: true });
 });
 
 // ── แก้ไขโปรไฟล์ตัวเอง ────────────────────────────────────────

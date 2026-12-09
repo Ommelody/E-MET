@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2 } from "lucide-react";
+import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, UserPlus, UserCheck, UserX, Building2 } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
@@ -15,6 +15,11 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   GOODS_RECEIPT: { label: "รับเข้าคลัง", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },
+  REGISTER: { label: "สมัครใช้งาน", icon: UserPlus, color: "#a16207", bg: "#fef9c3" },
+  APPROVE_USER: { label: "อนุมัติผู้ใช้", icon: UserCheck, color: "#15803d", bg: "#dcfce7" },
+  ACTIVATE_USER: { label: "เปิดใช้งานผู้ใช้", icon: UserCheck, color: "#15803d", bg: "#dcfce7" },
+  DEACTIVATE_USER: { label: "ปิดใช้งานผู้ใช้", icon: UserX, color: "#b91c1c", bg: "#fee2e2" },
+  UPDATE_DEPARTMENT: { label: "แก้ไขแผนก", icon: Building2, color: "#a16207", bg: "#fef9c3" },
 };
 
 const ACTIONS = ["-- All --", ...Object.keys(ACTION_META)];

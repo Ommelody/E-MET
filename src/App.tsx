@@ -141,6 +141,12 @@ export default function App() {
       if (document.visibilityState !== "visible") return;
       const wantStock = staff && Date.now() - lowStockAt.current > 5 * 60_000;
       badgesApi.get(user, localStorage.getItem(seenKey) || undefined, wantStock).then((r) => {
+        // บัญชีถูกปิดการใช้งาน/ลบ ระหว่างที่ยังเปิดเว็บอยู่ → ออกจากระบบทันที
+        if (r.accountDisabled) {
+          setAndStore(null);
+          window.alert("บัญชีของคุณถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
+          return;
+        }
         if (wantStock) lowStockAt.current = Date.now();
         setBadges((prev) => ({ ...r, lowStock: r.lowStock ?? prev?.lowStock }));
       }).catch(() => {});
@@ -178,6 +184,7 @@ export default function App() {
       return { n: a.total, title: parts ? `ใบเบิก ${parts}` : undefined };
     }
     if (id === "history") return { n: tab === "history" ? 0 : badges.history, title: `ใบเบิกของคุณมีความคืบหน้า ${badges.history} ใบ` };
+    if (id === "admin") return { n: badges.pendingUsers || 0, title: `ผู้สมัครใหม่รออนุมัติ ${badges.pendingUsers || 0} คน` };
     if (id === "inventory") return { n: badges.lowStock || 0, tone: "bg-amber-500", title: `วัสดุต่ำกว่าจุดสั่งซื้อขั้นต่ำ ${badges.lowStock || 0} รายการ` };
     return { n: 0 };
   };
