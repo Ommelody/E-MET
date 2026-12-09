@@ -69,7 +69,7 @@ export const goodsReceiptApi = {
 };
 
 export const dashboardApi = {
-  summary: (user: User) => request<any>(`/dashboard${qs({ username: user.username, role: user.role })}`),
+  summary: (user: User, fy?: number) => request<any>(`/dashboard${qs({ username: user.username, role: user.role, fy })}`),
 };
 
 export const reportsApi = {
