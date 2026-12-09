@@ -14,6 +14,7 @@ import { auditRouter } from "./modules/audit";
 import { chatRouter } from "./modules/chat";
 import { stockCountRouter } from "./modules/stockCount";
 import { badgesRouter } from "./modules/badges";
+import { settingsRouter } from "./modules/settings";
 import { Router } from "./lib/router";
 import { envStatus } from "./config";
 
@@ -36,4 +37,5 @@ export const app = new App()
   .use("/api/audit", auditRouter)
   .use("/api/stock-count", stockCountRouter)
   .use("/api/badges", badgesRouter)
+  .use("/api/settings", settingsRouter)
   .use("/api/chat", chatRouter);
