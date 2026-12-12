@@ -70,7 +70,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const labelClass = "mb-1.5 block text-[13px] font-medium text-slate-600";
 
   return (
-    <div className="min-h-screen bg-white font-sans md:grid md:grid-cols-[1.2fr_1fr]">
+    <div className="min-h-screen bg-white font-sans md:grid md:grid-cols-[minmax(0,1fr)_minmax(380px,30%)]">
       {/* ภาพสะพานทางเดิน ย้อมสีตามธีมที่ผู้ใช้เลือก */}
       <div className="relative h-[230px] overflow-hidden text-white md:sticky md:top-0 md:h-screen">
         <picture>
@@ -120,7 +120,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
       {/* ฟอร์ม */}
       <div
-        className="flex flex-col px-6 pt-8 md:min-h-screen md:px-12 md:py-10"
+        className="flex flex-col px-6 pt-8 md:min-h-screen md:px-10 md:py-10"
         style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
       >
         <div className="flex flex-1 items-center justify-center">
