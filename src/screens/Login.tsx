@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
-import { User as UserIcon, Lock, Eye, EyeOff, Settings } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { AppLogo } from "../ui";
 import { authApi } from "../lib/api";
 import type { User } from "../types";
-
-const ACCENT = "var(--brand)";
-const mix = (pct: number) => `color-mix(in srgb, ${ACCENT} ${pct}%, transparent)`;
 
 export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -69,250 +66,172 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const isLogin = mode === "login";
 
   const fieldClass =
-    "w-full rounded-xl border-[1.5px] border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-brand focus:shadow-[0_0_0_3px_var(--color-brand-100)]";
+    "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-2 focus:ring-brand-100";
+  const labelClass = "mb-1.5 block text-[13px] font-medium text-slate-600";
 
   return (
-    <div className="grid min-h-screen font-sans md:grid-cols-[1.05fr_1fr]" style={{ background: "var(--color-app)" }}>
-      {/* BRAND PANEL */}
-      <div
-        className="relative hidden flex-col justify-between overflow-hidden p-11 text-white md:flex"
-        style={{ background: "var(--color-brand-900)" }}
-      >
+    <div className="min-h-screen bg-white font-sans md:grid md:grid-cols-[1.2fr_1fr]">
+      {/* ภาพสะพานทางเดิน ย้อมสีตามธีมที่ผู้ใช้เลือก */}
+      <div className="relative h-[230px] overflow-hidden text-white md:sticky md:top-0 md:h-screen">
+        <picture>
+          <source media="(max-width: 767px)" srcSet="/img/login-skywalk-sm.webp" />
+          <img
+            src="/img/login-skywalk.webp"
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: "50% 45%" }}
+          />
+        </picture>
+        <div className="absolute inset-0 mix-blend-multiply" style={{ background: "var(--brand)", opacity: 0.5 }} />
         <div
-          className="absolute inset-0 opacity-70"
+          className="absolute inset-0"
           style={{
-            backgroundImage: "radial-gradient(circle at 1px 1px, rgba(255,255,255,.09) 1px, transparent 0)",
-            backgroundSize: "22px 22px",
+            background:
+              "linear-gradient(to top, color-mix(in srgb, var(--brand) 55%, #000 45%) 0%, color-mix(in srgb, var(--brand) 40%, transparent) 38%, transparent 62%), linear-gradient(to bottom, rgba(0,0,0,.28), transparent 22%)",
           }}
         />
+
         <div
-          className="absolute -right-32 -top-32 h-96 w-96 rounded-full blur-lg"
-          style={{ background: `radial-gradient(circle, ${mix(53)}, transparent 70%)` }}
-        />
-
-        <div className="relative flex items-center gap-3">
-          <div
-            className="flex h-11 w-11 items-center justify-center rounded-xl"
-            style={{ background: ACCENT, boxShadow: `0 8px 24px ${mix(45)}` }}
-          >
-            <AppLogo className="h-8 w-8" />
-          </div>
-          <div>
-            <div className="text-base font-bold tracking-tight">THAMC e-Material</div>
-            <div className="text-[11px] tracking-wide" style={{ color: "color-mix(in srgb, var(--brand) 25%, #cbd5e1)" }}>
-              Inventory Management
+          className="relative flex h-full flex-col justify-between p-5 md:p-10"
+          style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand md:h-10 md:w-10">
+              <AppLogo className="h-6 w-6 md:h-7 md:w-7" />
+            </div>
+            <div className="leading-tight">
+              <div className="text-[15px] font-semibold">THAMC e-Material</div>
+              <div className="text-[11.5px] text-white/75">Inventory Management</div>
             </div>
           </div>
-        </div>
 
-        <div className="relative">
-          <div
-            className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11.5px] font-medium backdrop-blur"
-            style={{ color: "color-mix(in srgb, var(--brand) 12%, #f1f5f9)" }}
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-green-400 shadow-[0_0_0_3px_rgba(74,222,128,.25)]" />
-            ระบบเบิกจ่ายพัสดุศูนย์การแพทย์
-          </div>
-          <h1 className="m-0 mb-4 text-[38px] font-bold leading-[1.2] tracking-tight">
-            จัดการคลังพัสดุ
-            <br />
-            อย่างเป็นระบบ
-            <br />
-            <span style={{ color: "color-mix(in srgb, var(--brand) 35%, #fff)" }}>ตั้งแต่เบิกจนจ่าย</span>
-          </h1>
-          <p className="m-0 max-w-[380px] text-[14.5px] leading-[1.7]" style={{ color: "color-mix(in srgb, var(--brand) 20%, #e2e8f0)" }}>
-            เบิก–อนุมัติ–จ่ายของ ติดตามสถานะแบบเรียลไทม์ พร้อมรายงานและเอกสารครบวงจร
-            สำหรับฝ่ายการเงินและบัญชี
-          </p>
-        </div>
-
-        <div className="relative flex gap-7">
-          {[
-            // ["3", "ระดับอนุมัติ"],
-            // ["9", "โมดูลใช้งาน"],
-            // ["100%", "ตรวจสอบย้อนหลัง"],
-          ].map(([n, l], i) => (
-            <div key={i} className="flex items-center gap-7">
-              {i > 0 && <div className="h-8 w-px bg-white/15" />}
-              <div>
-                <div className="text-2xl font-bold">{n}</div>
-                <div className="text-[11.5px]" style={{ color: "color-mix(in srgb, var(--brand) 25%, #cbd5e1)" }}>
-                  {l}
-                </div>
-              </div>
+          <div className="max-w-[460px]">
+            <h1 className="m-0 text-[22px] font-semibold leading-snug md:text-[34px]">ระบบเบิกจ่ายพัสดุ</h1>
+            <p className="m-0 mt-2 hidden text-[15px] leading-relaxed text-white/85 md:block">
+              เบิก อนุมัติ และจ่ายพัสดุ พร้อมติดตามสถานะและออกรายงานได้ในที่เดียว
+            </p>
+            <div className="mt-6 hidden items-center gap-3 text-[12px] text-white/70 md:flex">
+              <span className="h-px w-8 bg-white/50" />
+              ฝ่ายการเงินและบัญชี
             </div>
-          ))}
+          </div>
         </div>
       </div>
 
-      {/* FORM SIDE */}
-      <div className="flex min-h-screen flex-col px-8 py-10" style={{ background: "var(--color-app)", paddingTop: "max(2.5rem, env(safe-area-inset-top))", paddingBottom: "max(2.5rem, env(safe-area-inset-bottom))" }}>
+      {/* ฟอร์ม */}
+      <div
+        className="flex flex-col px-6 pt-8 md:min-h-screen md:px-12 md:py-10"
+        style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
+      >
         <div className="flex flex-1 items-center justify-center">
-          <div className="w-full max-w-[400px]">
-            <div className="mb-6 text-center">
-              <h2 className="m-0 mb-1.5 text-2xl font-bold tracking-tight" style={{ color: "#1e293b" }}>
-                {isLogin ? "ยินดีต้อนรับกลับ" : "สร้างบัญชีผู้ใช้"}
-              </h2>
-              <p className="m-0 text-[13.5px]" style={{ color: "#64748b" }}>
-                {isLogin ? "ลงชื่อเข้าใช้เพื่อจัดการคลังพัสดุ" : "ลงทะเบียนเพื่อเริ่มเบิกจ่ายพัสดุ"}
-              </p>
-            </div>
+          <div className="w-full max-w-[360px]">
+            <h2 className="m-0 text-[24px] font-semibold text-slate-900">{isLogin ? "เข้าสู่ระบบ" : "ลงทะเบียนผู้ใช้ใหม่"}</h2>
+            <p className="m-0 mt-1 mb-7 text-[14px] text-slate-500">
+              {isLogin ? "ใช้ชื่อผู้ใช้และรหัสผ่านของคุณ" : "บัญชีใหม่ต้องรอผู้ดูแลระบบอนุมัติก่อนใช้งาน"}
+            </p>
 
-            {/* segmented toggle */}
-            <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-              {(["login", "register"] as const).map((m) => (
+            {isLogin ? (
+              <form onSubmit={handleLogin} className="flex flex-col gap-4">
+                <div>
+                  <label className={labelClass} htmlFor="login-username">ชื่อผู้ใช้</label>
+                  <input
+                    id="login-username"
+                    className={fieldClass}
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="login-password">รหัสผ่าน</label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="login-password"
+                      type={showPw ? "text" : "password"}
+                      className={fieldClass + " pr-11"}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      aria-label={showPw ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                      className="absolute right-2 flex cursor-pointer border-none bg-transparent p-1.5 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPw ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+                    </button>
+                  </div>
+                </div>
+                {notice && !error && (
+                  <p className="m-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800">{notice}</p>
+                )}
+                {error && <p className="m-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</p>}
                 <button
-                  key={m}
-                  onClick={() => {
-                    setMode(m);
-                    setError("");
-                  }}
-                  className="cursor-pointer rounded-[9px] border-none py-2.5 text-[13.5px] font-semibold transition"
-                  style={
-                    mode === m
-                      ? { background: "#fff", color: "#1e293b", boxShadow: "0 1px 3px rgba(30,20,80,.12)" }
-                      : { background: "transparent", color: "#64748b" }
-                  }
+                  type="submit"
+                  disabled={loading}
+                  className="mt-2 cursor-pointer rounded-lg border-none bg-brand py-3 text-[15px] font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
                 >
-                  {m === "login" ? "เข้าสู่ระบบ" : "ลงทะเบียน"}
+                  {loading ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
                 </button>
-              ))}
-            </div>
-
-            <div className="rounded-[18px] border border-slate-200/70 bg-white p-6 shadow-[0_12px_40px_-18px_rgba(30,20,80,.28)]">
-              {isLogin ? (
-                <form onSubmit={handleLogin} className="flex flex-col gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      ชื่อผู้ใช้ (Username)
-                    </label>
-                    <div className="relative flex items-center">
-                      <UserIcon className="absolute left-3.5 h-4 w-4" style={{ color: "#94a3b8" }} />
-                      <input
-                        className={fieldClass + " pl-9"}
-                        placeholder="กรอกชื่อผู้ใช้"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      รหัสผ่าน (Password)
-                    </label>
-                    <div className="relative flex items-center">
-                      <Lock className="absolute left-3.5 h-4 w-4" style={{ color: "#94a3b8" }} />
-                      <input
-                        type={showPw ? "text" : "password"}
-                        className={fieldClass + " pl-9 pr-11"}
-                        placeholder="กรอกรหัสผ่าน"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPw((v) => !v)}
-                        className="absolute right-2.5 flex cursor-pointer border-none bg-transparent p-1"
-                        style={{ color: "#94a3b8" }}
-                      >
-                        {showPw ? <EyeOff className="h-[17px] w-[17px]" /> : <Eye className="h-[17px] w-[17px]" />}
-                      </button>
-                    </div>
-                  </div>
-                  {notice && !error && (
-                    <p className="m-0 rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-center text-xs font-semibold text-emerald-700">
-                      {notice}
-                    </p>
-                  )}
-                  {error && (
-                    <p className="m-0 rounded-lg border border-rose-100 bg-rose-50 p-2 text-center text-xs font-semibold text-rose-600">
-                      {error}
-                    </p>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="mt-1 cursor-pointer rounded-xl border-none py-3 text-[14.5px] font-bold text-white transition hover:-translate-y-px disabled:opacity-60"
-                    style={{ background: ACCENT, boxShadow: `0 10px 26px -10px ${mix(80)}` }}
-                  >
-                    {loading ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleRegister} className="flex flex-col gap-3.5">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      ชื่อผู้ใช้ (Username)
-                    </label>
-                    <input className={fieldClass} placeholder="เช่น user_name" value={regUsername} onChange={(e) => setRegUsername(e.target.value)} required />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      รหัสผ่าน (Password)
-                    </label>
-                    <input type="password" className={fieldClass} placeholder="กรอกรหัสความปลอดภัย" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      ชื่อ–นามสกุล
-                    </label>
-                    <input className={fieldClass} placeholder="ชื่อสกุลผู้เบิก" value={regName} onChange={(e) => setRegName(e.target.value)} required />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold" style={{ color: "#475569" }}>
-                      แผนก
-                    </label>
-                    <select className={fieldClass} value={regDepartment} onChange={(e) => setRegDepartment(e.target.value)} required>
-                      <option value="" disabled>
-                        -- เลือกแผนก --
+              </form>
+            ) : (
+              <form onSubmit={handleRegister} className="flex flex-col gap-4">
+                <div>
+                  <label className={labelClass} htmlFor="reg-username">ชื่อผู้ใช้</label>
+                  <input id="reg-username" className={fieldClass} placeholder="เช่น user_name" autoComplete="username" value={regUsername} onChange={(e) => setRegUsername(e.target.value)} required />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="reg-password">รหัสผ่าน</label>
+                  <input id="reg-password" type="password" className={fieldClass} autoComplete="new-password" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="reg-name">ชื่อ–นามสกุล</label>
+                  <input id="reg-name" className={fieldClass} value={regName} onChange={(e) => setRegName(e.target.value)} required />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="reg-dept">แผนก</label>
+                  <select id="reg-dept" className={fieldClass} value={regDepartment} onChange={(e) => setRegDepartment(e.target.value)} required>
+                    <option value="" disabled>
+                      เลือกแผนก
+                    </option>
+                    {departments.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
                       </option>
-                      {departments.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {error && (
-                    <p className="m-0 rounded-lg border border-rose-100 bg-rose-50 p-2 text-center text-xs font-semibold text-rose-600">
-                      {error}
-                    </p>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="mt-1 cursor-pointer rounded-xl border-none bg-emerald-600 py-3 text-[14.5px] font-bold text-white shadow-[0_10px_26px_-12px_rgba(22,163,74,.7)] transition hover:-translate-y-px hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    {loading ? "กำลังลงทะเบียน…" : "ลงทะเบียน"}
-                  </button>
-                </form>
-              )}
-            </div>
+                    ))}
+                  </select>
+                </div>
+                {error && <p className="m-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</p>}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="mt-2 cursor-pointer rounded-lg border-none bg-brand py-3 text-[15px] font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
+                >
+                  {loading ? "กำลังลงทะเบียน…" : "ลงทะเบียน"}
+                </button>
+              </form>
+            )}
 
-            <p className="mt-5 text-center text-[12.5px]" style={{ color: "#94a3b8" }}>
-              {isLogin ? "ยังไม่มีบัญชีผู้ใช้?" : "มีบัญชีอยู่แล้ว?"}{" "}
+            <div className="mt-7 border-t border-slate-200 pt-5 text-[14px] text-slate-500">
+              {isLogin ? "ยังไม่มีบัญชี?" : "มีบัญชีอยู่แล้ว?"}{" "}
               <button
                 onClick={() => {
                   setMode(isLogin ? "register" : "login");
                   setError("");
                 }}
-                className="cursor-pointer border-none bg-transparent p-0 text-[12.5px] font-bold"
-                style={{ color: ACCENT }}
+                className="cursor-pointer border-none bg-transparent p-0 text-[14px] font-semibold text-brand hover:underline"
               >
-                {isLogin ? "ลงทะเบียนผู้ใช้ใหม่" : "กลับเข้าสู่ระบบ"}
+                {isLogin ? "ลงทะเบียนผู้ใช้ใหม่" : "กลับไปเข้าสู่ระบบ"}
               </button>
-            </p>
+            </div>
           </div>
         </div>
 
-        <div className="pt-5 text-center text-[10.5px] leading-[1.7]" style={{ color: "#94a3b8" }}>
-          © 2025 THAMC e-Material System
-          <br />
-          Finance and Accounting Division
-          <br />
-          พัฒนาโดย SAWARiN
+        <div className="pt-8 text-center text-[11px] leading-relaxed text-slate-400">
+          © 2025 THAMC e-Material · ฝ่ายการเงินและบัญชี · พัฒนาโดย SAWARiN
         </div>
       </div>
     </div>
