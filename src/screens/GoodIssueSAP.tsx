@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { FileSpreadsheet, Play, Loader2, FolderOpen, PackageCheck } from "lucide-react";
 import * as XLSX from "xlsx";
 import { reportsApi } from "../lib/api";
-import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect } from "../ui";
+import { fmtBaht, fmtNumber, todayISO, firstOfMonthISO } from "../lib/format";
+import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
 
 // ลำดับคอลัมน์ตรงกับเทมเพลต SAP (A–N)
 const SAP_COLS = [
@@ -16,7 +16,7 @@ export default function GoodIssueSAP() {
   const toast = useToast();
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("-- ทั้งหมด --");
-  const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(firstOfMonthISO());
   const [endDate, setEndDate] = useState(todayISO());
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -56,21 +56,21 @@ export default function GoodIssueSAP() {
       <PageHeader title="Good Issue SAP" subtitle="สรุปเฉพาะรายการที่จ่ายออก ตามหมวดวัสดุ — ส่งออกไฟล์ตามรูปแบบ SAP (คลัง 17OSS)" />
 
       <Card className="mb-4 p-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto_auto_auto_auto] md:items-end">
-          <label className="block">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[1fr_auto_auto_auto_auto] lg:items-end">
+          <label className="col-span-2 block lg:col-span-1">
             <span className="mb-1.5 block text-xs font-semibold text-slate-600">หมวดวัสดุ</span>
             <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
               <option>-- ทั้งหมด --</option>
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ปีงบประมาณ</span><FiscalYearSelect start={startDate} end={endDate} onPick={(s, e) => { setStartDate(s); setEndDate(e); }} /></label>
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่จ่าย</span><input type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่จ่าย</span><input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
-          <Button onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
+          <label className="col-span-2 block lg:col-span-1"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ปีงบประมาณ</span><FiscalYearSelect start={startDate} end={endDate} onPick={(s, e) => { setStartDate(s); setEndDate(e); }} /></label>
+          <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่จ่าย</span><input type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
+          <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่จ่าย</span><input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
+          <Button className="col-span-2 lg:col-span-1" onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
         </div>
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
-          <div className="flex gap-5 text-xs">
+        <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
             <span className="text-slate-500">จำนวนรายการ <b className="text-slate-700">{fmtNumber(rows.length)}</b></span>
             <span className="text-slate-500">จำนวนจ่ายรวม <b className="text-indigo-600">{fmtNumber(totalQty)}</b></span>
             <span className="text-slate-500">มูลค่ารวม <b className="text-emerald-600">{fmtBaht(totalValue)}</b></span>
@@ -87,7 +87,22 @@ export default function GoodIssueSAP() {
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-20 text-slate-400"><FolderOpen className="h-8 w-8" /><span className="text-sm">ไม่พบรายการจ่ายออกตามเงื่อนไข</span></div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList bp="xl">
+            {rows.map((r, i) => (
+              <ListCard key={i}>
+                <div className="text-sm font-semibold leading-snug text-slate-700">{r["Item Description"]}</div>
+                <div className="font-mono text-[11px] text-indigo-600">{r["Item No."]}</div>
+                <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                  <div><div className="text-[11px] text-slate-400">Quantity</div><div className="font-semibold text-slate-700">{fmtNumber(r["Quantity"])} {r["UoM Code"]}</div></div>
+                  <div><div className="text-[11px] text-slate-400">Info Price</div><div className="text-slate-700">{fmtBaht(r["Info Price"])}</div></div>
+                  <div className="text-right"><div className="text-[11px] text-slate-400">Total</div><div className="font-semibold text-slate-700">{fmtBaht(r["Total"])}</div></div>
+                </div>
+                <div className="mt-1.5 font-mono text-[11px] text-slate-400">Whse {r["Whse"]} · Business Type {r["Business Type"]} · Dept {r["Department"]}</div>
+              </ListCard>
+            ))}
+          </CardList>
+          <TableWrap bp="xl">
             <table className="w-full text-xs">
               <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left font-semibold text-slate-500">
                 <th className="px-3 py-3">Item No.</th><th className="px-3 py-3">Item Description</th>
@@ -111,8 +126,9 @@ export default function GoodIssueSAP() {
                 ))}
               </tbody>
             </table>
-            <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">รวม {fmtNumber(rows.length)} รายการ · คอลัมน์ที่ส่งออกครบตามเทมเพลต SAP (A–N)</div>
-          </div>
+          </TableWrap>
+          <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">รวม {fmtNumber(rows.length)} รายการ · คอลัมน์ที่ส่งออกครบตามเทมเพลต SAP (A–N)</div>
+          </>
         )}
       </Card>
     </div>

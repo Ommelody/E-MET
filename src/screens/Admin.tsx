@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Users, Pencil, Trash2, Plus, Building2, Shield, UserCheck, UserX, Check, X } from "lucide-react";
 import { adminApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
+import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
 const ROLES = ["Admin", "Manager", "Staff", "User"];
@@ -104,9 +104,9 @@ export default function Admin({ user }: { user: User }) {
     <div>
       <PageHeader title="ผู้ดูแลระบบ" subtitle="จัดการผู้ใช้งาน อนุมัติผู้สมัครใหม่ และแผนก" />
 
-      <div className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1">
-        <button onClick={() => setTab("users")} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === "users" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Users className="h-4 w-4" />ผู้ใช้งาน{(counts.pending || 0) > 0 && <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{counts.pending}</span>}</button>
-        <button onClick={() => setTab("departments")} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === "departments" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Building2 className="h-4 w-4" />แผนก</button>
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:inline-grid">
+        <button onClick={() => setTab("users")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === "users" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Users className="h-4 w-4" />ผู้ใช้งาน{(counts.pending || 0) > 0 && <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{counts.pending}</span>}</button>
+        <button onClick={() => setTab("departments")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === "departments" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Building2 className="h-4 w-4" />แผนก</button>
       </div>
 
       {loading ? <Spinner label="กำลังโหลด…" /> : tab === "users" ? (
@@ -123,7 +123,40 @@ export default function Admin({ user }: { user: User }) {
           ))}
         </div>
         <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <CardList>
+            {shownUsers.length === 0 && <div className="py-8 text-center text-sm text-slate-400 md:col-span-2">ไม่มีผู้ใช้ในสถานะนี้</div>}
+            {shownUsers.map((u) => {
+              const rs = ROLE_STYLE[u.role] || ROLE_STYLE.User;
+              const st = u.status || "active";
+              const sm = STATUS_META[st] || STATUS_META.active;
+              const self = u.username === user.username;
+              return (
+                <ListCard key={u.username} className={`${st === "inactive" ? "opacity-60" : ""} ${st === "pending" ? "border-amber-200 bg-amber-50/50" : ""}`}>
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">{(u.name || u.username).charAt(0)}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-700">{u.name}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{u.username}</div>
+                      <div className="mt-0.5 text-xs text-slate-500">{u.department}</div>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <Badge bg={rs.bg} color={rs.color}>{u.role}</Badge>
+                    <Badge bg={sm.bg} color={sm.color}>{sm.label}</Badge>
+                    <span className="ml-auto text-[11px] text-slate-400">สร้าง {fmtDate(u.created_at)}</span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap justify-end gap-1.5 border-t border-slate-100 pt-2.5">
+                    {st === "pending" && <Button size="sm" variant="success" onClick={() => setStatus(u, "active")}><UserCheck className="h-4 w-4" />อนุมัติ</Button>}
+                    {st === "active" && !self && <Button size="sm" variant="outline" onClick={() => setStatus(u, "inactive")}><UserX className="h-4 w-4" />ปิดใช้งาน</Button>}
+                    {st === "inactive" && <Button size="sm" variant="outline" onClick={() => setStatus(u, "active")}><UserCheck className="h-4 w-4" />เปิดใช้งาน</Button>}
+                    <Button size="sm" variant="outline" onClick={() => openEdit(u)}><Pencil className="h-4 w-4" />แก้ไข</Button>
+                    {!self && <Button size="sm" variant="outline" className="text-rose-600" onClick={() => removeUser(u)} aria-label={st === "pending" ? "ไม่อนุมัติ (ลบคำขอ)" : "ลบ"}><Trash2 className="h-4 w-4" />{st === "pending" ? "ไม่อนุมัติ" : ""}</Button>}
+                  </div>
+                </ListCard>
+              );
+            })}
+          </CardList>
+          <TableWrap>
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
                 <th className="px-4 py-3">ผู้ใช้งาน</th><th className="px-4 py-3">แผนก</th><th className="px-4 py-3">สิทธิ์</th><th className="px-4 py-3">สถานะ</th><th className="px-4 py-3">สร้างเมื่อ</th><th className="px-4 py-3 text-right">จัดการ</th>
@@ -162,27 +195,27 @@ export default function Admin({ user }: { user: User }) {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         </Card>
         </>
       ) : (
         <Card className="p-5">
           <div className="mb-4 flex gap-2">
-            <input className={inputClass + " max-w-xs"} placeholder="ชื่อแผนกใหม่" value={newDept} onChange={(e) => setNewDept(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDept()} />
-            <Button onClick={addDept}><Plus className="h-4 w-4" />เพิ่มแผนก</Button>
+            <input className={inputClass + " min-w-0 flex-1 sm:max-w-xs sm:flex-none"} placeholder="ชื่อแผนกใหม่" value={newDept} onChange={(e) => setNewDept(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDept()} />
+            <Button className="shrink-0" onClick={addDept}><Plus className="h-4 w-4" />เพิ่ม<span className="hidden sm:inline">แผนก</span></Button>
           </div>
           {depts.length === 0 ? <EmptyState title="ยังไม่มีแผนก" /> : (
             <div className="flex flex-col divide-y divide-slate-50">
               {depts.map((d) => editDept?.id === d.id ? (
                 <div key={d.id} className="flex items-center gap-2 py-2">
-                  <input autoFocus className={inputClass + " max-w-md"} value={editDept?.name ?? ""} onChange={(e) => setEditDept({ id: d.id, name: e.target.value })}
+                  <input autoFocus className={inputClass + " min-w-0 flex-1 sm:max-w-md sm:flex-none"} value={editDept?.name ?? ""} onChange={(e) => setEditDept({ id: d.id, name: e.target.value })}
                     onKeyDown={(e) => { if (e.key === "Enter") saveDept(); if (e.key === "Escape") setEditDept(null); }} />
                   <button title="บันทึก" onClick={saveDept} className={`${iconBtn} hover:bg-emerald-50 hover:text-emerald-600`}><Check className="h-4 w-4" /></button>
                   <button title="ยกเลิก" onClick={() => setEditDept(null)} className={`${iconBtn} hover:bg-slate-100 hover:text-slate-600`}><X className="h-4 w-4" /></button>
                 </div>
               ) : (
                 <div key={d.id} className="flex items-center justify-between gap-2 py-2.5">
-                  <span className="text-sm text-slate-700">{d.name}{deptCount[d.name] ? <span className="ml-2 text-xs text-slate-400">ผู้ใช้ {deptCount[d.name]} คน</span> : null}</span>
+                  <span className="min-w-0 text-sm text-slate-700">{d.name}{deptCount[d.name] ? <span className="ml-2 text-xs text-slate-400">ผู้ใช้ {deptCount[d.name]} คน</span> : null}</span>
                   <div className="flex gap-1">
                     <button title="แก้ไขชื่อแผนก" onClick={() => setEditDept({ id: d.id, name: d.name })} className={`${iconBtn} hover:bg-indigo-50 hover:text-indigo-600`}><Pencil className="h-4 w-4" /></button>
                     <button title="ลบ" onClick={() => removeDept(d)} className={`${iconBtn} hover:bg-rose-50 hover:text-rose-600`}><Trash2 className="h-4 w-4" /></button>

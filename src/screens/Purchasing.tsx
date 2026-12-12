@@ -3,7 +3,7 @@ import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshC
 import * as XLSX from "xlsx";
 import { purchasingApi, reportsApi, settingsApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast } from "../ui";
+import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
 export default function Purchasing({ user }: { user: User }) {
@@ -73,12 +73,12 @@ export default function Purchasing({ user }: { user: User }) {
   return (
     <div>
       <PageHeader title="จุดสั่งซื้ออัตโนมัติ" subtitle="คำนวณจุดสั่งซื้อจากอัตราการใช้จริง พร้อมแนะนำปริมาณสั่งและมูลค่า"
-        action={<div className="flex gap-2"><Button variant="outline" onClick={() => setShowManual(true)}><Info className="h-4 w-4" />คู่มือ & สูตร</Button><Button variant="success" onClick={exportExcel}><FileSpreadsheet className="h-4 w-4" />ออกใบขอซื้อ (Excel)</Button></div>} />
+        action={<div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto"><Button variant="outline" onClick={() => setShowManual(true)}><Info className="h-4 w-4" />คู่มือ & สูตร</Button><Button variant="success" onClick={exportExcel}><FileSpreadsheet className="h-4 w-4" />ออกใบขอซื้อ (Excel)</Button></div>} />
 
       {/* พารามิเตอร์ที่ผู้ใช้ปรับได้ */}
-      <Card className="mb-4 p-5">
+      <Card className="mb-4 p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><Settings2 className="h-4 w-4 text-brand" />พารามิเตอร์การคำนวณ (ปรับได้)</div>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-6">
           <Field label="ย้อนหลังคำนวณ (วัน)"><input type="number" className={inputClass} value={p.lookbackDays} onChange={(e) => setP({ ...p, lookbackDays: e.target.value })} /></Field>
           <Field label="รอของ Lead time (วัน)"><input type="number" className={inputClass} value={p.leadTimeDays} onChange={(e) => setP({ ...p, leadTimeDays: e.target.value })} /></Field>
           <Field label="วันสำรอง Safety (วัน)"><input type="number" className={inputClass} value={p.safetyDays} onChange={(e) => setP({ ...p, safetyDays: e.target.value })} /></Field>
@@ -86,12 +86,12 @@ export default function Purchasing({ user }: { user: User }) {
           <Field label="หมวดหมู่"><select className={inputClass} value={p.category} onChange={(e) => setP({ ...p, category: e.target.value })}><option value="">ทั้งหมด</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
           <Field label="แสดงผล"><select className={inputClass} value={p.onlyNeeded} onChange={(e) => setP({ ...p, onlyNeeded: e.target.value })}><option value="1">เฉพาะที่ต้องสั่งซื้อ</option><option value="0">ทุกรายการ</option></select></Field>
         </div>
-        <div className="mt-4 flex justify-end"><Button onClick={() => run()} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
+        <div className="mt-4 flex justify-end"><Button className="w-full sm:w-auto" onClick={() => run()} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
       </Card>
 
       {/* สรุป */}
       {data && (
-        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
           <Card className="flex items-center gap-4 p-5"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-600"><AlertTriangle className="h-6 w-6" /></div><div><div className="text-xs text-slate-500">ต้องสั่งซื้อ</div><div className="text-2xl font-bold text-slate-800">{fmtNumber(data.needCount)} <span className="text-sm font-normal text-slate-400">รายการ</span></div></div></Card>
           <Card className="flex items-center gap-4 p-5"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600"><ShoppingCart className="h-6 w-6" /></div><div><div className="text-xs text-slate-500">มูลค่าจัดซื้อโดยประมาณ</div><div className="text-2xl font-bold text-slate-800">{fmtBaht(data.totalEstimatedCost)}</div></div></Card>
           <Card className="flex items-center gap-4 p-5"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-600"><FileSpreadsheet className="h-6 w-6" /></div><div><div className="text-xs text-slate-500">ตรวจสอบทั้งหมด</div><div className="text-2xl font-bold text-slate-800">{fmtNumber(data.totalItems)} <span className="text-sm font-normal text-slate-400">รายการ</span></div></div></Card>
@@ -102,7 +102,32 @@ export default function Purchasing({ user }: { user: User }) {
         {loading ? <Spinner label="กำลังคำนวณ…" /> : !data?.rows?.length ? (
           <EmptyState icon={<ShoppingCart className="h-6 w-6" />} title="ไม่มีรายการที่ต้องสั่งซื้อ" hint="สต๊อกทุกรายการยังสูงกว่าจุดสั่งซื้อ" />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList>
+            {data.rows.map((r: any) => (
+              <ListCard key={r.id} className={r.needToOrder ? "border-amber-200 bg-amber-50/40" : ""}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {r.needToOrder ? <Badge bg="#fef3c7" color="#b45309">ต้องสั่งซื้อ</Badge> : <Badge bg="#dcfce7" color="#15803d">เพียงพอ</Badge>}
+                    {canEdit && <button onClick={() => openEdit(r)} aria-label="ตั้งค่ารายวัสดุ" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Settings2 className="h-4 w-4" /></button>}
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-white/70 px-1 text-xs">
+                  <div><div className="text-[11px] text-slate-400">คงเหลือ</div><div className={r.needToOrder ? "font-bold text-amber-600" : "text-slate-700"}>{fmtNumber(r.currentStock)} <span className="font-normal text-slate-400">{r.unit}</span></div></div>
+                  <div><div className="text-[11px] text-slate-400">ใช้/วัน</div><div className="text-slate-700">{r.avgDailyUsage}</div></div>
+                  <div><div className="text-[11px] text-slate-400">จุดสั่งซื้อ</div><div className="text-slate-700">{fmtNumber(r.reorderPoint)}</div></div>
+                </div>
+                {r.needToOrder && (
+                  <div className="mt-2 flex items-center justify-between border-t border-amber-100 pt-2 text-xs">
+                    <span className="text-slate-500">แนะนำสั่ง <b className="text-sm text-indigo-600">{fmtNumber(r.suggestedQty)}</b> {r.unit}</span>
+                    <span className="text-slate-500">≈ <b className="text-slate-700">{fmtBaht(r.estimatedCost)}</b></span>
+                  </div>
+                )}
+              </ListCard>
+            ))}
+          </CardList>
+          <TableWrap>
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
                 <th className="px-4 py-3">วัสดุ</th><th className="px-4 py-3 text-center">คงเหลือ</th><th className="px-4 py-3 text-center">ใช้/วัน</th>
@@ -124,7 +149,8 @@ export default function Purchasing({ user }: { user: User }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
+          </>
         )}
       </Card>
 

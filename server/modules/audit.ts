@@ -1,5 +1,6 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
+import { bkkStartISO, bkkEndISO } from "../lib/bkkTime";
 
 export const auditRouter = Router();
 
@@ -24,8 +25,8 @@ auditRouter.get("/", async (req, res) => {
     let query = db.from("audit_logs").select("*", { count: "exact" }).order("timestamp", { ascending: false });
     if (q.action && q.action !== "-- All --") query = query.eq("action", q.action);
     if (q.actor) query = query.ilike("actor", `%${q.actor}%`);
-    if (q.startDate) query = query.gte("timestamp", new Date(q.startDate).toISOString());
-    if (q.endDate) { const e = new Date(q.endDate); e.setHours(23, 59, 59, 999); query = query.lte("timestamp", e.toISOString()); }
+    if (q.startDate) query = query.gte("timestamp", bkkStartISO(q.startDate));
+    if (q.endDate) query = query.lte("timestamp", bkkEndISO(q.endDate));
     const limit = Math.min(500, parseInt(q.limit) || 200);
     const { data, error } = await query.limit(limit);
     if (error) return res.status(500).json({ error: error.message });

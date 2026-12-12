@@ -3,7 +3,7 @@ import { Plus, Trash2, Search, PackagePlus, Upload, FileSpreadsheet, Download, S
 import * as XLSX from "xlsx";
 import { inventoryApi, goodsReceiptApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, EmptyState, PageHeader, useToast } from "../ui";
+import { Button, Card, Field, inputClass, Modal, EmptyState, PageHeader, useToast, TableWrap } from "../ui";
 import type { User } from "../types";
 
 interface Line { itemId: string; itemCode: string; itemName: string; unit: string; quantity: number; unitPrice: number; currentPrice: number; }
@@ -103,14 +103,14 @@ export default function GoodsReceipt({ user }: { user: User }) {
     <div>
       <PageHeader title="รับวัสดุเข้าคลัง" subtitle="บันทึกการรับพัสดุเข้าสต๊อก (Goods Receipt)" />
 
-      <div className="mb-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1">
-        <button onClick={() => setMode("manual")} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${mode === "manual" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Save className="h-4 w-4" />กรอกด้วยตนเอง</button>
-        <button onClick={() => setMode("excel")} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${mode === "excel" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><FileSpreadsheet className="h-4 w-4" />นำเข้าไฟล์ Excel</button>
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:inline-grid">
+        <button onClick={() => setMode("manual")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "manual" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Save className="h-4 w-4" />กรอกด้วยตนเอง</button>
+        <button onClick={() => setMode("excel")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "excel" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><FileSpreadsheet className="h-4 w-4" />นำเข้าไฟล์ Excel</button>
       </div>
 
       {mode === "excel" ? (
-        <Card className="mx-auto max-w-2xl p-6">
-          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+        <Card className="mx-auto max-w-2xl p-4 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <span className="text-sm font-bold text-slate-700">ขั้นที่ 1: เตรียมไฟล์ตามเทมเพลต</span>
             <Button size="sm" variant="outline" onClick={downloadTemplate}><Download className="h-4 w-4" />โหลด Template</Button>
           </div>
@@ -148,7 +148,27 @@ export default function GoodsReceipt({ user }: { user: User }) {
             {lines.length === 0 ? (
               <EmptyState icon={<PackagePlus className="h-6 w-6" />} title="ยังไม่มีรายการ" hint="กด 'เพิ่มรายการ' เพื่อเลือกวัสดุที่รับเข้า" />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* มือถือ/แท็บเล็ต: การ์ดต่อรายการ */}
+              <div className="divide-y divide-slate-100 lg:hidden">
+                {lines.map((l) => (
+                  <div key={l.itemId} className="px-4 py-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{l.itemName}</div><div className="font-mono text-[11px] text-slate-400">{l.itemCode}</div></div>
+                      <button onClick={() => removeLine(l.itemId)} aria-label="ลบรายการ" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-rose-50 text-rose-500"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                      <label className="block min-w-0"><span className="mb-1 block text-[11px] font-semibold text-slate-500">จำนวนรับ ({l.unit})</span><input type="number" inputMode="numeric" min={1} className={inputClass + " text-center"} value={l.quantity} onFocus={(e) => e.target.select()} onChange={(e) => upd(l.itemId, { quantity: parseInt(e.target.value) || 0 })} /></label>
+                      <label className="block min-w-0"><span className="mb-1 block text-[11px] font-semibold text-slate-500">ราคา/หน่วย</span><input type="number" inputMode="decimal" step="0.01" className={inputClass + " text-center"} value={l.unitPrice} onFocus={(e) => e.target.select()} onChange={(e) => upd(l.itemId, { unitPrice: parseFloat(e.target.value) || 0 })} /></label>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-xs">
+                      <span className="text-indigo-500">{l.unitPrice !== l.currentPrice ? "จะอัปเดตราคาคลัง" : ""}</span>
+                      <span className="text-slate-500">มูลค่า <b className="text-sm text-slate-700">{fmtBaht(l.quantity * l.unitPrice)}</b></span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <TableWrap>
                 <table className="w-full text-sm">
                   <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
                     <th className="px-4 py-2.5">วัสดุ</th><th className="px-4 py-2.5 text-center">จำนวนรับ</th><th className="px-4 py-2.5 text-center">ราคา/หน่วย</th><th className="px-4 py-2.5 text-right">มูลค่า</th><th></th>
@@ -168,13 +188,14 @@ export default function GoodsReceipt({ user }: { user: User }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
+              </>
             )}
           </Card>
         </div>
 
         <div>
-          <Card className="sticky top-6 p-5">
+          <Card className="p-5 lg:sticky lg:top-6">
             <h3 className="m-0 text-sm font-bold text-slate-700">สรุปการรับเข้า</h3>
             <div className="mt-4 flex justify-between text-sm"><span className="text-slate-500">จำนวนรายการ</span><span className="font-semibold text-slate-700">{lines.length}</span></div>
             <div className="mt-2 flex justify-between text-sm"><span className="text-slate-500">จำนวนรวม (ชิ้น)</span><span className="font-semibold text-slate-700">{fmtNumber(lines.reduce((s, l) => s + l.quantity, 0))}</span></div>

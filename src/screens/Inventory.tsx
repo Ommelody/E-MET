@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, Pencil, Trash2, Package, ImageOff, QrCode, ScanLine, Tag } from "lucide-react";
 import { inventoryApi } from "../lib/api";
 import { fmtBaht, fmtNumber } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast } from "../ui";
+import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
 import { printLocationLabel } from "../lib/qr";
 import QRScanner from "./QRScanner";
 import type { User } from "../types";
@@ -120,13 +120,13 @@ export default function Inventory({ user }: { user: User }) {
         action={canEdit && <Button onClick={openAdd}><Plus className="h-4 w-4" />เพิ่มวัสดุ</Button>} />
 
       <Card className="mb-4 p-4">
-        <div className="flex flex-wrap gap-3">
-          <div className="relative min-w-[220px] flex-1">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+          <div className="relative col-span-2 min-w-0 sm:min-w-[220px] sm:flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className={inputClass + " pl-9"} placeholder="ค้นหาชื่อ / รหัส / ที่ตั้ง" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <Button variant="outline" onClick={() => setScanOpen(true)}><ScanLine className="h-4 w-4" />สแกน QR</Button>
-          <select className={inputClass + " max-w-[220px]"} value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select className={inputClass + " min-w-0 sm:max-w-[220px]"} value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">ทุกหมวดหมู่</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -137,7 +137,47 @@ export default function Inventory({ user }: { user: User }) {
         {filtered.length === 0 ? (
           <EmptyState icon={<Package className="h-6 w-6" />} title="ไม่พบวัสดุ" hint="ลองปรับคำค้นหรือเพิ่มวัสดุใหม่" />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList>
+            {filtered.map((it) => {
+              const low = it.quantity <= it.minQuantity;
+              return (
+                <ListCard key={it.id}>
+                  <div className="flex gap-3">
+                    {it.imageUrl ? (
+                      <img src={it.imageUrl} alt="" onClick={() => setLightbox(it.imageUrl)} className="h-14 w-14 shrink-0 cursor-zoom-in rounded-lg object-cover" />
+                    ) : (
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-5 w-5" /></div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold leading-snug text-slate-700">{it.name}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{it.code}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-400">{[it.category, it.location].filter(Boolean).join(" · ") || "-"}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-end justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                    <div>
+                      <div className="text-[11px] text-slate-400">คงเหลือ</div>
+                      <div><span className={`text-base font-bold ${low ? "text-amber-600" : "text-slate-800"}`}>{fmtNumber(it.quantity)}</span><span className="text-xs text-slate-400"> {it.unit}</span></div>
+                      {low && <div className="text-[10px] text-amber-500">ต่ำกว่าขั้นต่ำ ({fmtNumber(it.minQuantity)})</div>}
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-400">ราคา/หน่วย</div>
+                      <div className="text-sm font-semibold text-slate-700">{fmtBaht(it.unitPrice)}</div>
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <div className="mt-2.5 flex justify-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)"><Tag className="h-4 w-4" />ป้าย QR</Button>
+                      <Button size="sm" variant="outline" onClick={() => openEdit(it)}><Pencil className="h-4 w-4" />แก้ไข</Button>
+                      {user.role === "Admin" && <Button size="sm" variant="outline" className="text-rose-600" onClick={() => remove(it)} aria-label="ลบ"><Trash2 className="h-4 w-4" /></Button>}
+                    </div>
+                  )}
+                </ListCard>
+              );
+            })}
+          </CardList>
+          <TableWrap>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
@@ -189,7 +229,8 @@ export default function Inventory({ user }: { user: User }) {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
+          </>
         )}
       </Card>
 
@@ -208,12 +249,12 @@ export default function Inventory({ user }: { user: User }) {
             <Field label="รูปภาพวัสดุ">
               <div className="flex items-center gap-3">
                 {(imageFile?.preview || editing?.imageUrl) && <img src={imageFile?.preview || editing?.imageUrl} alt="" className="h-16 w-16 rounded-lg object-cover" />}
-                <input type="file" accept="image/*" onChange={onPickImage} className="text-xs text-slate-500" />
+                <input type="file" accept="image/*" onChange={onPickImage} className="min-w-0 flex-1 text-xs text-slate-500" />
               </div>
             </Field>
           </div>
         </div>
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
           <Button variant="outline" onClick={() => setModalOpen(false)}>ยกเลิก</Button>
           <Button onClick={save} disabled={saving}>{saving ? "กำลังบันทึก…" : "บันทึก"}</Button>
         </div>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Search, Send, ShoppingCart, ImageOff, CheckCircle2 } from "lucide-react";
 import { inventoryApi, requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, EmptyState, PageHeader, useToast } from "../ui";
+import { Button, Card, Field, inputClass, Modal, EmptyState, PageHeader, useToast, TableWrap } from "../ui";
 import type { User } from "../types";
 
 interface Line { itemId: string; itemName: string; unit: string; quantity: number; unitPrice: number; available: number; maxIssue: number | null; }
@@ -77,7 +77,32 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
             {lines.length === 0 ? (
               <EmptyState icon={<ShoppingCart className="h-6 w-6" />} title="ยังไม่มีรายการ" hint="กด 'เพิ่มรายการ' เพื่อเลือกวัสดุ" />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* มือถือ/แท็บเล็ต: การ์ดต่อรายการ */}
+              <div className="divide-y divide-slate-100 lg:hidden">
+                {lines.map((l) => (
+                  <div key={l.itemId} className="px-4 py-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold leading-snug text-slate-700">{l.itemName}</div>
+                        <div className="text-[11px] text-slate-400">{fmtBaht(l.unitPrice)}/{l.unit} · คงเหลือ {fmtNumber(l.available)} {l.unit}</div>
+                      </div>
+                      <button onClick={() => removeLine(l.itemId)} aria-label="ลบรายการ" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-rose-50 text-rose-500"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={() => setQty(l.itemId, l.quantity - 1)} aria-label="ลดจำนวน" className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-lg font-bold text-slate-600">−</button>
+                        <input type="number" inputMode="numeric" min={1} aria-label="จำนวนเบิก" className={inputClass + " w-20 text-center"} value={l.quantity} onFocus={(e) => e.target.select()} onChange={(e) => setQty(l.itemId, parseInt(e.target.value) || 1)} />
+                        <button onClick={() => setQty(l.itemId, l.quantity + 1)} aria-label="เพิ่มจำนวน" className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-lg font-bold text-slate-600">+</button>
+                      </div>
+                      <div className="text-right"><div className="text-[11px] text-slate-400">มูลค่า</div><div className="text-sm font-semibold text-slate-700">{fmtBaht(l.quantity * l.unitPrice)}</div></div>
+                    </div>
+                    {l.quantity > l.available && <div className="mt-1 text-[11px] text-amber-600">เกินคงเหลือ</div>}
+                    {l.maxIssue != null && <div className="mt-0.5 text-[11px] text-slate-400">เบิกได้สูงสุด {l.maxIssue}</div>}
+                  </div>
+                ))}
+              </div>
+              <TableWrap>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
@@ -94,7 +119,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
                         <td className="px-4 py-3"><div className="font-medium text-slate-700">{l.itemName}</div><div className="text-[11px] text-slate-400">{fmtBaht(l.unitPrice)}/{l.unit}</div></td>
                         <td className="px-4 py-3 text-center text-slate-500">{fmtNumber(l.available)} {l.unit}</td>
                         <td className="px-4 py-3 text-center">
-                          <input type="number" min={1} className={inputClass + " mx-auto w-20 text-center"} value={l.quantity} onChange={(e) => setQty(l.itemId, parseInt(e.target.value) || 1)} />
+                          <input type="number" inputMode="numeric" min={1} className={inputClass + " mx-auto w-20 text-center"} value={l.quantity} onFocus={(e) => e.target.select()} onChange={(e) => setQty(l.itemId, parseInt(e.target.value) || 1)} />
                           {l.quantity > l.available && <div className="mt-0.5 text-[10px] text-amber-500">เกินคงเหลือ</div>}
                           {l.maxIssue != null && <div className="mt-0.5 text-[10px] text-slate-400">เบิกได้สูงสุด {l.maxIssue}</div>}
                         </td>
@@ -104,13 +129,14 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
+              </>
             )}
           </Card>
         </div>
 
         <div>
-          <Card className="sticky top-6 p-5">
+          <Card className="p-5 lg:sticky lg:top-6">
             <h3 className="m-0 text-sm font-bold text-slate-700">สรุปใบเบิก</h3>
             <div className="mt-4 flex justify-between text-sm"><span className="text-slate-500">จำนวนรายการ</span><span className="font-semibold text-slate-700">{lines.length}</span></div>
             <div className="mt-2 flex justify-between text-sm"><span className="text-slate-500">จำนวนรวม (ชิ้น)</span><span className="font-semibold text-slate-700">{fmtNumber(lines.reduce((s, l) => s + l.quantity, 0))}</span></div>
@@ -120,6 +146,14 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
           </Card>
         </div>
       </div>
+
+      {/* มือถือ/แท็บเล็ต: แถบส่งใบเบิกลอยเหนือเมนูล่าง เมื่อมีรายการแล้ว */}
+      {lines.length > 0 && (
+        <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 mt-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg lg:hidden">
+          <div className="min-w-0"><div className="text-[11px] text-slate-400">{lines.length} รายการ · มูลค่าโดยประมาณ</div><div className="text-base font-bold text-brand">{fmtBaht(total)}</div></div>
+          <Button onClick={submit} disabled={submitting}><Send className="h-4 w-4" />{submitting ? "กำลังส่ง…" : "ส่งใบเบิก"}</Button>
+        </div>
+      )}
 
       <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="เลือกวัสดุ" width="max-w-5xl">
         <div className="relative mb-4">
@@ -131,7 +165,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
             <div className="flex flex-col divide-y divide-slate-50">
               {available.slice(0, 50).map((it) => (
                 <button key={it.id} onClick={() => addLine(it)} className="flex cursor-pointer items-center justify-between border-none bg-transparent px-2 py-3 text-left hover:bg-slate-50">
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     {it.imageUrl ? (
                       <img src={it.imageUrl} alt="" onClick={(e) => { e.stopPropagation(); setLightbox(it.imageUrl); }} className="h-11 w-11 shrink-0 cursor-zoom-in rounded-lg border border-slate-200 object-cover transition hover:scale-105" />
                     ) : (
@@ -139,7 +173,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
                     )}
                     <div><div className="text-sm font-medium text-slate-700">{it.name}</div><div className="font-mono text-[11px] text-slate-400">{it.code} · {it.location || "ไม่ระบุที่ตั้ง"}</div></div>
                   </div>
-                  <div className="text-right"><div className="text-xs text-slate-500">คงเหลือ {fmtNumber(it.quantity)} {it.unit}</div><div className="text-[11px] text-slate-400">{fmtBaht(it.unitPrice)}/{it.unit}</div></div>
+                  <div className="shrink-0 whitespace-nowrap pl-2 text-right"><div className="text-xs text-slate-500">คงเหลือ {fmtNumber(it.quantity)} {it.unit}</div><div className="text-[11px] text-slate-400">{fmtBaht(it.unitPrice)}/{it.unit}</div></div>
                 </button>
               ))}
             </div>

@@ -320,7 +320,7 @@ export default function App() {
         {mobileOpen && (
           <div className="fixed inset-0 z-40 lg:hidden">
             <div className="absolute inset-0 bg-slate-900/45" onClick={() => setMobileOpen(false)} />
-            <aside className="absolute left-0 top-0 h-full w-64 bg-white shadow-xl">{<Sidebar mini={false} />}</aside>
+            <aside className="absolute left-0 top-0 h-full w-[min(18rem,85vw)] bg-white shadow-xl" style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}><Sidebar mini={false} /></aside>
           </div>
         )}
 
@@ -381,7 +381,7 @@ export default function App() {
             </div>
           </header>
           <div id="app-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <main className="mx-auto w-full max-w-7xl p-5 pb-24 sm:p-8 lg:pb-8">{render()}</main>
+            <main className="mx-auto w-full max-w-7xl px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:pb-8">{render()}</main>
           </div>
         </div>
 
