@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Search, FileText, FileDown, Eye, ClipboardList, Printer, MessageCircle } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, fmtDate, fmtDateTime, statusLabel, STATUS_STYLES, STATUS_LABELS } from "../lib/format";
-import { Button, Card, inputClass, Modal, FiscalYearSelect, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
+import { Button, Card, inputClass, Modal, FiscalYearSelect, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
 export default function History({ user, onChat }: { user: User; onChat?: (reqId: string) => void }) {
@@ -37,24 +37,24 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
       <PageHeader title="ประวัติใบเบิก" subtitle={["Admin", "Manager", "Staff"].includes(user.role) ? "ใบเบิกทั้งหมดในระบบ" : "ใบเบิกของคุณ"} />
 
       <Card className="mb-4 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="relative min-w-[200px] flex-1">
+        <div className="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-end">
+          <div className="relative col-span-2 min-w-0 lg:min-w-[200px] lg:flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className={inputClass + " pl-9"} placeholder="ค้นหา เลขที่ใบเบิก / ชื่อผู้เบิก / วัตถุประสงค์ / หน่วยงาน" value={filters.q}
               onChange={(e) => setFilters({ ...filters, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && load()} />
           </div>
-          <select className={inputClass + " max-w-[220px]"} value={filters.department} onChange={(e) => setFilters({ ...filters, department: e.target.value })}>
+          <select className={inputClass + " min-w-0 lg:max-w-[220px]"} value={filters.department} onChange={(e) => setFilters({ ...filters, department: e.target.value })}>
             <option value="">ทุกหน่วยงาน</option>
             {deptOptions.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
-          <select className={inputClass + " max-w-[180px]"} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+          <select className={inputClass + " min-w-0 lg:max-w-[180px]"} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
             <option value="">ทุกสถานะ</option>
             {Object.keys(STATUS_LABELS).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
-          <FiscalYearSelect className="max-w-[200px]" start={filters.startDate} end={filters.endDate} onPick={(startDate, endDate) => setFilters({ ...filters, startDate, endDate })} />
-          <input type="date" className={inputClass + " max-w-[160px]"} value={filters.startDate} onChange={(e) => setFilters({ ...filters, startDate: e.target.value })} />
-          <input type="date" className={inputClass + " max-w-[160px]"} value={filters.endDate} onChange={(e) => setFilters({ ...filters, endDate: e.target.value })} />
-          <Button onClick={load}><Search className="h-4 w-4" />ค้นหา</Button>
+          <FiscalYearSelect className="col-span-2 min-w-0 lg:max-w-[200px]" start={filters.startDate} end={filters.endDate} onPick={(startDate, endDate) => setFilters({ ...filters, startDate, endDate })} />
+          <input type="date" aria-label="จากวันที่" className={inputClass + " min-w-0 lg:max-w-[160px]"} value={filters.startDate} onChange={(e) => setFilters({ ...filters, startDate: e.target.value })} />
+          <input type="date" aria-label="ถึงวันที่" className={inputClass + " min-w-0 lg:max-w-[160px]"} value={filters.endDate} onChange={(e) => setFilters({ ...filters, endDate: e.target.value })} />
+          <Button className="col-span-2" onClick={load}><Search className="h-4 w-4" />ค้นหา</Button>
         </div>
       </Card>
 
@@ -62,7 +62,36 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
         {loading ? <Spinner label="กำลังโหลด…" /> : rows.length === 0 ? (
           <EmptyState icon={<ClipboardList className="h-6 w-6" />} title="ไม่พบใบเบิก" />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList>
+            {rows.map((r) => {
+              const s = STATUS_STYLES[r.status] || { bg: "#f1f5f9", color: "#475569" };
+              return (
+                <ListCard key={r.id} onClick={() => openDetail(r.id)}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[13px] font-bold text-slate-700">{r.id}</div>
+                      <div className="text-xs text-slate-400">{fmtDate(r.date)}</div>
+                    </div>
+                    <Badge bg={s.bg} color={s.color}>{statusLabel(r.status)}</Badge>
+                  </div>
+                  <div className="mt-2 text-[13px] text-slate-700">{r.requestorName} <span className="text-slate-400">· {r.requestorDepartment}</span></div>
+                  {r.purpose && <div className="mt-0.5 line-clamp-2 text-xs text-slate-500">{r.purpose}</div>}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
+                    {r.RequisitionPDFLink && <Button size="sm" variant="outline" onClick={() => window.open(r.RequisitionPDFLink, "_blank")}><FileText className="h-4 w-4" />ใบเบิก</Button>}
+                    {r.GoodsIssuePDFLinks?.map((g: any, i: number) => (
+                      <Button key={i} size="sm" variant="outline" onClick={() => window.open(g.url, "_blank")} title={`เอกสาร/พิมพ์ใบจ่าย ${g.id}`}><Printer className="h-4 w-4" />ใบจ่าย{r.GoodsIssuePDFLinks.length > 1 ? ` ${i + 1}` : ""}</Button>
+                    ))}
+                    <div className="ml-auto flex gap-1.5">
+                      {onChat && <Button size="sm" variant="outline" onClick={() => onChat(r.id)} title="สนทนาเกี่ยวกับใบเบิกนี้" aria-label="สนทนาเกี่ยวกับใบเบิกนี้"><MessageCircle className="h-4 w-4" /></Button>}
+                      <Button size="sm" onClick={() => openDetail(r.id)}><Eye className="h-4 w-4" />ดู</Button>
+                    </div>
+                  </div>
+                </ListCard>
+              );
+            })}
+          </CardList>
+          <TableWrap>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
@@ -97,14 +126,15 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
+          </>
         )}
       </Card>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title="รายละเอียดใบเบิก" width="max-w-3xl">
         {detailLoading || detail?.loading ? <Spinner /> : detail && (
           <div>
-            <div className="mb-5 grid grid-cols-4 gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-2 py-4 text-center">
+            <div className="mb-5 grid grid-cols-4 gap-1 rounded-2xl border border-slate-100 bg-slate-50 px-1 py-3 text-center sm:gap-2 sm:px-2 sm:py-4">
               {(() => {
                 const rq = detail.requisition;
                 const steps = [
@@ -122,8 +152,8 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
                 return steps.map((st) => (
                   <div key={st.n} className="flex flex-col items-center">
                     <div className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold shadow" style={{ background: bg(st.state), color: fg(st.state) }}>{st.n}</div>
-                    <span className="mt-1.5 text-[11px] font-bold text-slate-700">{st.label}</span>
-                    <span className="text-[10px] text-slate-400">{st.sub}</span>
+                    <span className="mt-1.5 text-[11px] font-bold leading-tight text-slate-700">{st.label}</span>
+                    <span className="w-full break-words text-[10px] leading-tight text-slate-400">{st.sub}</span>
                   </div>
                 ));
               })()}
@@ -136,7 +166,21 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
               <div><div className="text-[11px] text-slate-400">สถานะ</div><div className="text-slate-700">{statusLabel(detail.requisition.status)}</div></div>
               <div className="col-span-2 sm:col-span-4"><div className="text-[11px] text-slate-400">วัตถุประสงค์</div><div className="text-slate-700">{detail.requisition.purpose || "-"}</div></div>
             </div>
-            <div className="overflow-hidden rounded-xl border border-slate-100">
+            {/* มือถือ: รายการวัสดุเป็นการ์ด */}
+            <div className="flex flex-col gap-2 sm:hidden">
+              {detail.items.map((it: any, i: number) => (
+                <div key={i} className="rounded-xl border border-slate-100 p-3">
+                  <div className="text-sm font-medium text-slate-700">{it.itemName}</div>
+                  <div className="font-mono text-[11px] text-slate-400">{it.itemCode}</div>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                    <div><div className="text-[11px] text-slate-400">ขอเบิก</div><div className="text-slate-700">{fmtNumber(it.quantity)} {it.unit}</div></div>
+                    <div><div className="text-[11px] text-slate-400">จ่ายแล้ว</div>{it.isBackordered ? <div className="text-amber-600">{fmtNumber(it.dispensedQuantity)} (ค้าง)</div> : <div className="text-slate-700">{fmtNumber(it.dispensedQuantity)}</div>}</div>
+                    <div className="text-right"><div className="text-[11px] text-slate-400">มูลค่า</div><div className="font-semibold text-slate-700">{fmtBaht(it.TotalPrice)}</div></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-hidden rounded-xl border border-slate-100 sm:block">
               <table className="w-full text-sm">
                 <thead><tr className="bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
                   <th className="px-3 py-2.5">วัสดุ</th><th className="px-3 py-2.5 text-center">ขอเบิก</th><th className="px-3 py-2.5 text-center">จ่ายแล้ว</th><th className="px-3 py-2.5 text-right">มูลค่า</th>
@@ -160,7 +204,7 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
               </div>
             )}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              {onChat && <Button variant="outline" className="mr-auto" onClick={() => { const id = detail.requisition.id; setDetail(null); onChat(id); }}><MessageCircle className="h-4 w-4" />สนทนาเกี่ยวกับใบเบิกนี้</Button>}
+              {onChat && <Button variant="outline" className="w-full sm:mr-auto sm:w-auto" onClick={() => { const id = detail.requisition.id; setDetail(null); onChat(id); }}><MessageCircle className="h-4 w-4" />สนทนาเกี่ยวกับใบเบิกนี้</Button>}
               {detail.requisition.RequisitionPDFLink && <Button variant="outline" onClick={() => window.open(detail.requisition.RequisitionPDFLink, "_blank")}><FileText className="h-4 w-4" />ใบเบิก</Button>}
               {detail.requisition.GoodsIssuePDFLinks?.map((g: any, i: number) => <Button key={i} variant="outline" onClick={() => window.open(g.url, "_blank")}><FileDown className="h-4 w-4" />ใบจ่าย {i + 1}</Button>)}
             </div>

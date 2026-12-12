@@ -54,8 +54,8 @@ export function isInbound(l: { type?: string; quantity_change?: number }) {
  */
 export async function recordTransactions(prefix: string, txs: Omit<TxnInput, "transactionId">[]) {
   if (!txs.length) return [];
-  const now = new Date();
-  const ymd = now.getFullYear().toString().slice(-2) + (now.getMonth() + 1).toString().padStart(2, "0") + now.getDate().toString().padStart(2, "0");
+  const now = new Date(Date.now() + 7 * 3600_000); // วันที่ตามเวลาไทย
+  const ymd = now.getUTCFullYear().toString().slice(-2) + (now.getUTCMonth() + 1).toString().padStart(2, "0") + now.getUTCDate().toString().padStart(2, "0");
   const dateStr = `${prefix}-${ymd}`;
   const { data } = await db
     .from("transaction_logs")

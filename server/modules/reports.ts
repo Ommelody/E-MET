@@ -1,6 +1,7 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
+import { bkkStartISO, bkkEndISO } from "../lib/bkkTime";
 
 export const reportsRouter = Router();
 
@@ -41,11 +42,11 @@ function withinDateTime(createdAt: string, startDate?: string, endDate?: string,
   if (!createdAt) return true;
   const d = new Date(createdAt);
   if (startDate) {
-    const s = new Date(`${startDate}T${startTime || "00:00"}:00`);
+    const s = new Date(bkkStartISO(startDate, startTime));
     if (d < s) return false;
   }
   if (endDate) {
-    const e = new Date(`${endDate}T${endTime || "23:59"}:59`);
+    const e = new Date(bkkEndISO(endDate, endTime));
     if (d > e) return false;
   }
   return true;
@@ -205,7 +206,7 @@ reportsRouter.get("/dailyRequisition", async (req, res) => {
     const rows: any[] = [];
     reqs.forEach((r: any) => {
       const creationTime = r.created_at
-        ? new Date(r.created_at).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })
+        ? new Date(r.created_at).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
         : "-";
       (byReq[r.id] || []).forEach((it: any) => {
         const inv = invMap[it.item_id?.toString()] || {};
@@ -305,8 +306,8 @@ reportsRouter.get("/goodIssueSAP", async (req, res) => {
       "timestamp,type,reference_no,item_id,item_code,item_name,quantity_change,unit,unit_price",
       (q) => {
         let x = q.eq("type", "Requisition Issue");
-        if (f.startDate) x = x.gte("timestamp", new Date(f.startDate).toISOString());
-        if (f.endDate) { const e = new Date(f.endDate); e.setHours(23, 59, 59, 999); x = x.lte("timestamp", e.toISOString()); }
+        if (f.startDate) x = x.gte("timestamp", bkkStartISO(f.startDate));
+        if (f.endDate) x = x.lte("timestamp", bkkEndISO(f.endDate));
         return x;
       }
     );
@@ -376,8 +377,8 @@ reportsRouter.get("/stockMovement", async (req, res) => {
       "transaction_id,timestamp,type,reference_no,item_code,item_name,quantity_change,unit,unit_price,value_change,new_stock_quantity,received_by,notes,source",
       (q) => {
         let x = q.order("timestamp", { ascending: false });
-        if (f.startDate) x = x.gte("timestamp", new Date(f.startDate).toISOString());
-        if (f.endDate) { const e = new Date(f.endDate); e.setHours(23, 59, 59, 999); x = x.lte("timestamp", e.toISOString()); }
+        if (f.startDate) x = x.gte("timestamp", bkkStartISO(f.startDate));
+        if (f.endDate) x = x.lte("timestamp", bkkEndISO(f.endDate));
         if (f.type && f.type !== "-- All --") x = x.eq("type", f.type);
         return x;
       }

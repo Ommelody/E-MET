@@ -7,7 +7,7 @@ function dateTH(v: any, opts: Intl.DateTimeFormatOptions = {}) {
   try {
     if (!v) return "-";
     const d = new Date(v);
-    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("th-TH", opts);
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", ...opts });
   } catch {
     return String(v);
   }
@@ -16,7 +16,7 @@ function dateTimeTH(v: any, opts: Intl.DateTimeFormatOptions = {}) {
   try {
     if (!v) return "-";
     const d = new Date(v);
-    return isNaN(d.getTime()) ? String(v) : d.toLocaleString("th-TH", opts);
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", ...opts });
   } catch {
     return String(v);
   }

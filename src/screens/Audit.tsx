@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2 } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
-import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
+import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
 const ACTION_META: Record<string, { label: string; icon: any; color: string; bg: string }> = {
@@ -44,18 +44,18 @@ export default function Audit({ user }: { user: User }) {
       <PageHeader title="บันทึกการใช้งานระบบ (Audit Log)" subtitle="ตรวจสอบว่าใครทำอะไร เมื่อไหร่ เพื่อความโปร่งใสและตรวจสอบย้อนหลัง" />
 
       <Card className="mb-4 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ประเภทการกระทำ</span>
-            <select className={inputClass + " w-52"} value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
+        <div className="grid grid-cols-2 gap-3 md:flex md:flex-wrap md:items-end">
+          <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ประเภทการกระทำ</span>
+            <select className={inputClass + " md:w-52"} value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
               {ACTIONS.map((a) => <option key={a} value={a}>{a === "-- All --" ? "ทั้งหมด" : (ACTION_META[a]?.label || a)}</option>)}
             </select>
           </label>
-          <div className="relative"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ผู้ใช้งาน</span>
-            <input className={inputClass + " w-44"} placeholder="username" value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} />
+          <div className="relative min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ผู้ใช้งาน</span>
+            <input className={inputClass + " md:w-44"} placeholder="username" value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} />
           </div>
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่</span><input type="date" className={inputClass + " w-40"} value={filters.startDate} onChange={(e) => setFilters({ ...filters, startDate: e.target.value })} /></label>
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่</span><input type="date" className={inputClass + " w-40"} value={filters.endDate} onChange={(e) => setFilters({ ...filters, endDate: e.target.value })} /></label>
-          <Button onClick={load}><Search className="h-4 w-4" />ค้นหา</Button>
+          <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">จากวันที่</span><input type="date" className={inputClass + " md:w-40"} value={filters.startDate} onChange={(e) => setFilters({ ...filters, startDate: e.target.value })} /></label>
+          <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่</span><input type="date" className={inputClass + " md:w-40"} value={filters.endDate} onChange={(e) => setFilters({ ...filters, endDate: e.target.value })} /></label>
+          <Button className="col-span-2" onClick={load}><Search className="h-4 w-4" />ค้นหา</Button>
         </div>
       </Card>
 
@@ -63,7 +63,24 @@ export default function Audit({ user }: { user: User }) {
         {loading ? <Spinner label="กำลังโหลด…" /> : rows.length === 0 ? (
           <EmptyState icon={<ScrollText className="h-6 w-6" />} title="ไม่พบบันทึกการใช้งาน" />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList>
+            {rows.map((r) => {
+              const m = ACTION_META[r.action] || { label: r.action, icon: ScrollText, color: "#475569", bg: "#f1f5f9" };
+              const Icon = m.icon;
+              return (
+                <ListCard key={r.id}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: m.bg, color: m.color }}><Icon className="h-3 w-3" />{m.label}</span>
+                    <span className="shrink-0 text-[11px] text-slate-400">{fmtDateTime(r.timestamp)}</span>
+                  </div>
+                  <div className="mt-2 text-[13px] font-medium text-slate-700">{r.actor_name || r.actor || "-"} <span className="font-mono text-[11px] font-normal text-slate-400">{r.actor || ""}{r.actor_role ? ` · ${r.actor_role}` : ""}</span></div>
+                  <div className="mt-0.5 break-words text-xs text-slate-500">{r.detail || "-"}{r.entity_id ? <span className="ml-1 font-mono text-[11px] text-slate-400">#{r.entity_id}</span> : null}</div>
+                </ListCard>
+              );
+            })}
+          </CardList>
+          <TableWrap>
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
                 <th className="px-4 py-3">เวลา</th><th className="px-4 py-3">ผู้ใช้งาน</th><th className="px-4 py-3">การกระทำ</th><th className="px-4 py-3">รายละเอียด</th>
@@ -83,8 +100,9 @@ export default function Audit({ user }: { user: User }) {
                 })}
               </tbody>
             </table>
-            <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">แสดง {rows.length} รายการล่าสุด</div>
-          </div>
+          </TableWrap>
+          <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">แสดง {rows.length} รายการล่าสุด</div>
+          </>
         )}
       </Card>
     </div>

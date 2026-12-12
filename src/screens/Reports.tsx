@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Play, Printer, FileSpreadsheet, FolderOpen, Loader2, ChevronLeft, ChevronRight, ArrowLeftRight, TrendingUp, Building2, Zap } from "lucide-react";
 import * as XLSX from "xlsx";
 import { reportsApi, authApi } from "../lib/api";
-import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect } from "../ui";
+import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO, firstOfMonthISO } from "../lib/format";
+import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
 import { fiscalRange, fiscalYearOf, matchFiscalYear, monthsBetween, thMonthLabel } from "../lib/fiscal";
 import type { User } from "../types";
 
@@ -207,7 +207,7 @@ export default function Reports({ user }: { user: User }) {
   useEffect(() => { reportsApi.quick(30).then(setQuick).catch(() => setQuick(null)); }, []);
 
   useEffect(() => {
-    const first = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+    const first = firstOfMonthISO();
     setStartDate(first);
   }, []);
 
@@ -327,10 +327,10 @@ export default function Reports({ user }: { user: User }) {
 
       {/* ── รายงานด่วน ── */}
       <div className="mb-6">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-700"><Zap className="h-4 w-4 text-amber-500" />รายงานด่วน (30 วันล่าสุด)</div>
           {quick && (
-            <div className="flex items-center gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span className="text-slate-500">ใบเบิก <b className="text-slate-700">{fmtNumber(quick.summary.totalRequisitions)}</b></span>
               <span className="text-slate-500">มูลค่าจ่ายจริง <b className="text-emerald-600">{fmtBaht(quick.summary.totalValue)}</b></span>
               <span className="text-slate-500">รับเข้า <b className="text-sky-600">{fmtNumber(quick.summary.receiptCount)}</b> / จ่ายออก <b className="text-rose-600">{fmtNumber(quick.summary.issueCount)}</b></span>
@@ -439,16 +439,16 @@ export default function Reports({ user }: { user: User }) {
                     <button key={p.label} type="button" onClick={() => { setStartTime(p.s); setEndTime(p.e); }}
                       className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition ${startTime === p.s && endTime === p.e ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600"}`}>{p.label}</button>
                   ))}
-                  <input type="time" className={inputClass + " w-32"} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-                  <input type="time" className={inputClass + " w-32"} value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+                  <input type="time" aria-label="ตั้งแต่เวลา" className={inputClass + " w-[calc(50%-4px)] sm:w-32"} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+                  <input type="time" aria-label="ถึงเวลา" className={inputClass + " w-[calc(50%-4px)] sm:w-32"} value={endTime} onChange={(e) => setEndTime(e.target.value)} />
                 </div>
               </div>}
             </>
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:flex sm:flex-wrap sm:justify-end">
+          <Button className="col-span-2 sm:col-span-1" onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
           {type === "stockCount"
             ? <Button variant="outline" onClick={printStockCount} disabled={rows.length === 0}><Printer className="h-4 w-4" />พิมพ์ใบนับ / PDF</Button>
             : <Button variant="outline" onClick={printReport} disabled={rows.length === 0}><Printer className="h-4 w-4" />พิมพ์ / PDF</Button>}
@@ -466,26 +466,44 @@ export default function Reports({ user }: { user: User }) {
           <div className="flex flex-col items-center justify-center gap-3 py-20 text-slate-400"><FolderOpen className="h-8 w-8" /><span className="text-sm">ไม่พบข้อมูลตามเงื่อนไข</span></div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* มือถือ/แท็บเล็ต: แต่ละแถวเป็นการ์ด (หัวคอลัมน์แสดงเป็นป้ายชื่อ) */}
+            <CardList bp="xl">
+              {paged.map((cells, ri) => {
+                const total = cells.some((c: any) => c === TOTAL);
+                return (
+                  <ListCard key={ri} className={total ? "border-brand-200 bg-brand-50/60" : ""}>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
+                      {cells.map((c: any, ci: number) => (c === "" || c == null) ? null : (
+                        <div key={ci} className={`min-w-0 ${ci === 0 && String(c).length > 14 ? "col-span-2 sm:col-span-3" : ""}`}>
+                          <div className="text-[10.5px] text-slate-400">{spec!.headers[ci]}</div>
+                          <div className={`break-words text-[12.5px] ${ci === 0 || total ? "font-semibold text-slate-800" : "text-slate-700"}`}>{c}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </ListCard>
+                );
+              })}
+            </CardList>
+            <TableWrap bp="xl">
               <table className="w-full text-xs">
                 <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left font-semibold text-slate-500">
-                  {spec!.headers.map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-3">{h}</th>)}
+                  {spec!.headers.map((h, i) => <th key={i} className="px-2.5 py-3 align-bottom">{h}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-50">
                   {paged.map((cells, ri) => (
                     <tr key={ri} className="hover:bg-slate-50/50">
-                      {cells.map((c: any, ci: number) => <td key={ci} className="max-w-[200px] truncate px-3 py-2.5 text-slate-600" title={String(c)}>{c}</td>)}
+                      {cells.map((c: any, ci: number) => <td key={ci} className="max-w-[220px] break-words px-2.5 py-2.5 align-top text-slate-600">{c}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
               <span>รวม {rows.length} รายการ</span>
               <div className="flex items-center gap-2">
                 <span>หน้า {page}/{totalPages || 1}</span>
-                <button disabled={page === 1} onClick={() => setPage(page - 1)} className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
-                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+                <button disabled={page === 1} onClick={() => setPage(page - 1)} aria-label="หน้าก่อน" className="cursor-pointer rounded-lg border border-slate-200 bg-white p-2 disabled:opacity-40 sm:p-1.5"><ChevronLeft className="h-4 w-4" /></button>
+                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} aria-label="หน้าถัดไป" className="cursor-pointer rounded-lg border border-slate-200 bg-white p-2 disabled:opacity-40 sm:p-1.5"><ChevronRight className="h-4 w-4" /></button>
               </div>
             </div>
           </>

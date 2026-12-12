@@ -63,6 +63,33 @@ export function FiscalYearSelect({ start, end, onPick, className = "" }: {
   );
 }
 
+/* ── รายการแบบการ์ด (มือถือ/แท็บเล็ต) ─────────────────────────
+   จอเล็กกว่า lg (1024px) แสดงเป็นการ์ดแทนตาราง จะได้ไม่ต้องเลื่อนซ้าย-ขวา
+   ใช้คู่กับ <TableWrap> ที่แสดงตารางเฉพาะจอใหญ่ */
+/** bp = จอขนาดที่เริ่มแสดงตาราง (lg = 1024px, xl = 1280px สำหรับตารางที่มีหลายคอลัมน์) */
+type Bp = "lg" | "xl";
+const HIDE_AT: Record<Bp, string> = { lg: "lg:hidden", xl: "xl:hidden" };
+const SHOW_AT: Record<Bp, string> = { lg: "lg:block", xl: "xl:block" };
+export function CardList({ children, className = "", bp = "lg" }: { children: ReactNode; className?: string; bp?: Bp }) {
+  return <div className={`grid grid-cols-1 gap-2.5 bg-slate-50/60 p-3 md:grid-cols-2 ${HIDE_AT[bp]} ${className}`}>{children}</div>;
+}
+export function ListCard({ children, className = "", onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
+  return <div onClick={onClick} className={`min-w-0 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,.04)] ${onClick ? "cursor-pointer active:bg-slate-50" : ""} ${className}`}>{children}</div>;
+}
+/** ป้ายชื่อ + ค่า ในการ์ด */
+export function KV({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <div className="text-[11px] text-slate-400">{label}</div>
+      <div className="break-words text-[13px] text-slate-700">{children}</div>
+    </div>
+  );
+}
+/** ตารางที่แสดงเฉพาะจอใหญ่ (lg ขึ้นไป) */
+export function TableWrap({ children, className = "", bp = "lg" }: { children: ReactNode; className?: string; bp?: Bp }) {
+  return <div className={`hidden overflow-x-auto ${SHOW_AT[bp]} ${className}`}>{children}</div>;
+}
+
 /* ── สถานะว่าง ─────────────────────────────────────────────── */
 export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
   return (
@@ -91,11 +118,11 @@ export function Modal({ open, onClose, title, children, width = "max-w-lg" }: {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }} onClick={onClose}>
       <div className={`my-4 w-full ${width} rounded-2xl bg-white shadow-2xl sm:my-8`} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h3 className="text-base font-bold text-slate-800">{title}</h3>
-          <button onClick={onClose} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+          <h3 className="m-0 min-w-0 text-base font-bold text-slate-800">{title}</h3>
+          <button onClick={onClose} className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
-        <div className="px-6 py-5">{children}</div>
+        <div className="px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </div>
   );
@@ -118,9 +145,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={{ push }}>
       {children}
-      <div className="fixed bottom-6 right-6 z-[100] flex flex-col gap-2">
+      <div className="pointer-events-none fixed inset-x-4 z-[100] flex flex-col items-end gap-2 bottom-[calc(76px+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-6 lg:bottom-6">
         {toasts.map((t) => (
-          <div key={t.id} className={`flex items-center gap-2.5 rounded-xl ${colors[t.type]} px-4 py-3 text-sm font-medium text-white shadow-lg`} style={{ animation: "slideIn .2s ease" }}>
+          <div key={t.id} className={`pointer-events-auto flex max-w-full items-center gap-2.5 rounded-xl ${colors[t.type]} px-4 py-3 text-sm font-medium text-white shadow-lg`} style={{ animation: "slideIn .2s ease" }}>
             {icons[t.type]}{t.msg}
           </div>
         ))}
@@ -133,9 +160,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 /* ── หัวข้อหน้า ─────────────────────────────────────────────── */
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="m-0 text-2xl font-bold tracking-tight text-slate-800">{title}</h1>
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6 sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="m-0 text-xl font-bold sm:text-2xl tracking-tight text-slate-800">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
       </div>
       {action}

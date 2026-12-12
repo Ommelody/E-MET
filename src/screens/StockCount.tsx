@@ -3,7 +3,7 @@ import { ClipboardList, Download, Upload, FileSpreadsheet, CheckCircle2, AlertTr
 import * as XLSX from "xlsx";
 import { inventoryApi, stockCountApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, PageHeader, Spinner, useToast } from "../ui";
+import { Button, Card, Field, inputClass, Modal, PageHeader, Spinner, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
 /** หัวตารางของใบนับสต๊อก — ชุดเดียวกับใบนับที่พิมพ์จากหน้ารายงาน */
@@ -270,8 +270,8 @@ export default function StockCount({ user }: { user: User }) {
               </select>
             </Field>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button variant="success" onClick={downloadSheet} disabled={!inventory}><Download className="h-4 w-4" />ดาวน์โหลดใบนับ (Excel)</Button>
+          <div className="mt-4 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+            <Button variant="success" className="col-span-2 sm:col-span-1" onClick={downloadSheet} disabled={!inventory}><Download className="h-4 w-4" />ดาวน์โหลดใบนับ (Excel)</Button>
             <Button variant="outline" onClick={printSheet} disabled={!inventory}><Printer className="h-4 w-4" />พิมพ์ PDF</Button>
             <span className="text-xs text-slate-400">{inventory ? `${fmtNumber(sheetItems.length)} รายการ` : "กำลังโหลด…"}</span>
           </div>
@@ -331,7 +331,7 @@ export default function StockCount({ user }: { user: User }) {
           )}
 
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+            <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div className="flex flex-wrap gap-1.5">
                 {(["diff", "all", "match", "notCounted", "notFound", "invalid"] as const).map((k) => (counts[k] > 0 || k === "diff" || k === "all") && (
                   <button key={k} onClick={() => setFilter(k)}
@@ -340,7 +340,7 @@ export default function StockCount({ user }: { user: User }) {
                   </button>
                 ))}
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="ghost" onClick={reset}><X className="h-3.5 w-3.5" />ล้าง</Button>
                 <Button size="sm" variant="outline" onClick={exportPreview}><FileSpreadsheet className="h-3.5 w-3.5" />Export ผลเทียบ</Button>
                 {canConfirm && <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={counts.diff === 0}><Save className="h-3.5 w-3.5" />ยืนยันปรับยอด ({counts.diff})</Button>}
@@ -349,7 +349,32 @@ export default function StockCount({ user }: { user: User }) {
             {!canConfirm && counts.diff > 0 && (
               <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-500">ยืนยันปรับยอดได้เฉพาะ Admin / Manager — ส่ง “Export ผลเทียบ” ให้ผู้อนุมัติได้</div>
             )}
-            <div className="overflow-x-auto">
+            <CardList bp="xl">
+              {shown.length === 0 ? <div className="py-10 text-center text-sm text-slate-400 md:col-span-2">ไม่มีรายการ</div> : shown.slice(0, 500).map((r) => {
+                const moved = r.sheetQty != null && r.systemQty != null && r.sheetQty !== r.systemQty;
+                return (
+                  <ListCard key={r.key}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code}{r.unit ? ` · ${r.unit}` : ""}</div></div>
+                      <span className="inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: STATUS[r.status].bg, color: STATUS[r.status].color }}>{STATUS[r.status].label}</span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-4 gap-1.5 rounded-lg bg-slate-50 px-2.5 py-2 text-xs">
+                      <div><div className="text-[10.5px] text-slate-400">ในใบนับ</div><div className="text-slate-500">{r.sheetQty == null ? "-" : fmtNumber(r.sheetQty)}</div></div>
+                      <div><div className="text-[10.5px] text-slate-400">ระบบตอนนี้</div><div className={moved ? "font-semibold text-amber-600" : "text-slate-700"}>{r.systemQty == null ? "-" : fmtNumber(r.systemQty)}</div></div>
+                      <div><div className="text-[10.5px] text-slate-400">นับจริง</div><div className="font-semibold text-slate-800">{r.counted == null ? "-" : fmtNumber(r.counted)}</div></div>
+                      <div className="text-right"><div className="text-[10.5px] text-slate-400">ผลต่าง</div><div className={`font-bold ${r.diff > 0 ? "text-emerald-600" : r.diff < 0 ? "text-rose-600" : "text-slate-400"}`}>{r.status === "diff" || r.status === "match" ? `${r.diff > 0 ? "+" : ""}${fmtNumber(r.diff)}` : "-"}</div></div>
+                    </div>
+                    {(r.status === "diff" || r.lines > 1 || r.problem || r.note) && (
+                      <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[11px] text-slate-400">
+                        <span className="min-w-0 break-words">{[r.lines > 1 ? `${r.lines} แถวในไฟล์` : "", r.problem, r.note].filter(Boolean).join(" / ")}</span>
+                        {r.status === "diff" && <span className={r.value < 0 ? "text-rose-600" : "text-slate-600"}>มูลค่า {fmtBaht(r.value)}</span>}
+                      </div>
+                    )}
+                  </ListCard>
+                );
+              })}
+            </CardList>
+            <TableWrap bp="xl">
               <table className="w-full text-xs">
                 <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left font-semibold text-slate-500">
                   <th className="px-3 py-3">รหัส</th><th className="px-3 py-3">ชื่อวัสดุ</th><th className="px-3 py-3">หน่วย</th>
@@ -381,7 +406,7 @@ export default function StockCount({ user }: { user: User }) {
                   })}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
             {shown.length > 500 && <div className="border-t border-slate-100 px-4 py-2 text-xs text-slate-400">แสดง 500 จาก {shown.length} รายการ — ดูทั้งหมดได้จาก “Export ผลเทียบ”</div>}
           </Card>
         </>

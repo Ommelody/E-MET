@@ -41,6 +41,17 @@ export function fmtDateTime(v: any) {
   return isNaN(d.getTime()) ? String(v) : d.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
 }
 
+/** วันที่ YYYY-MM-DD ตามเวลาเครื่อง (ไม่ใช่ UTC — ก่อน 7 โมงเช้าจะได้วันที่ถูกต้อง) */
+export function localISO(d: Date = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  return localISO();
+}
+
+/** วันที่ 1 ของเดือนนี้ (YYYY-MM-DD) */
+export function firstOfMonthISO() {
+  const d = new Date();
+  return localISO(new Date(d.getFullYear(), d.getMonth(), 1));
 }

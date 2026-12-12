@@ -79,10 +79,10 @@ export async function peekNextNumbers(s: SystemSettings): Promise<Record<DocType
 
 /** <PREFIX>-YYMMDDNNNN สำหรับ transaction log รายวัน */
 export async function generateDailyTransactionId(prefix = "TRN"): Promise<string> {
-  const now = new Date();
-  const yy = now.getFullYear().toString().slice(-2);
-  const mm = (now.getMonth() + 1).toString().padStart(2, "0");
-  const dd = now.getDate().toString().padStart(2, "0");
+  const now = new Date(Date.now() + 7 * 3600_000); // วันที่ตามเวลาไทย
+  const yy = now.getUTCFullYear().toString().slice(-2);
+  const mm = (now.getUTCMonth() + 1).toString().padStart(2, "0");
+  const dd = now.getUTCDate().toString().padStart(2, "0");
   const dateStr = `${prefix}-${yy}${mm}${dd}`;
   const { data } = await db
     .from("transaction_logs")

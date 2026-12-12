@@ -16,16 +16,29 @@ const STAFF_ROLES = ["Admin", "Manager", "Staff"];
 
 // ── สร้างใบเบิก ────────────────────────────────────────────────
 async function createRequisition(reqData: any, itemsData: any[]) {
+  // ตรวจข้อมูลก่อนออกเลขที่ (กันใบเบิกว่าง/จำนวนติดลบ/ข้อมูลไม่ครบ ที่ส่งตรงมาโดยไม่ผ่านหน้าจอ)
+  if (!reqData?.requestedBy) throw new Error("ไม่พบข้อมูลผู้เบิก");
+  if (!String(reqData.purpose || "").trim()) throw new Error("กรุณาระบุวัตถุประสงค์การเบิก");
+  if (!itemsData.length) throw new Error("กรุณาเพิ่มรายการวัสดุอย่างน้อย 1 รายการ");
+  if (itemsData.some((i) => !i?.itemId || !(parseInt(i.quantity) > 0))) throw new Error("จำนวนเบิกต้องมากกว่า 0 ทุกรายการ");
+  if (new Set(itemsData.map((i) => String(i.itemId))).size !== itemsData.length) throw new Error("มีรายการวัสดุซ้ำในใบเบิก");
+
   const requisitionId = await generateRequisitionId();
   const now = new Date().toISOString();
   const initialStatus = "Pending Manager Approval";
 
   const itemIds = itemsData.map((i) => i.itemId);
   const { data: invRows } = itemIds.length
-    ? await db.from("inventory").select("id,code,name,unit,unit_price,location,quantity").in("id", itemIds)
+    ? await db.from("inventory").select("id,code,name,unit,unit_price,location,quantity,max_issue_quantity").in("id", itemIds)
     : { data: [] as any[] };
   const invMap: Record<string, any> = {};
   (invRows ?? []).forEach((r: any) => (invMap[r.id.toString()] = r));
+  for (const it of itemsData) {
+    const inv = invMap[it.itemId.toString()];
+    if (!inv) throw new Error(`ไม่พบวัสดุ "${it.itemName || it.itemId}" ในคลัง (อาจถูกลบไปแล้ว) กรุณาเลือกใหม่`);
+    const max = inv.max_issue_quantity;
+    if (max != null && max > 0 && parseInt(it.quantity) > max) throw new Error(`"${inv.name}" เบิกได้สูงสุด ${max} ${inv.unit || ""} ต่อครั้ง`);
+  }
 
   const reqItemsForPdf = itemsData.map((it) => {
     const inv = invMap[it.itemId.toString()] || {};
@@ -134,6 +147,9 @@ async function getRequisitionsForBatchApproval(filters: any, user: any) {
     statusFilter = "Pending Manager Approval";
   } else if (filters.level === "stock") {
     statusFilter = "Pending Stock Approval";
+  } else if (filters.level === "backorder") {
+    // ใบเบิกที่จ่ายไปบางส่วนและยังมีรายการค้างจ่าย — รอจ่ายเพิ่มเมื่อของเข้าคลัง
+    statusFilter = "Partially Completed";
   } else return [];
 
   let q = db.from("requisitions").select("*").eq("status", statusFilter).order("created_at", { ascending: true });
@@ -180,6 +196,12 @@ async function approveRequisition(
   const isStockStep = approvalLevel === "stock" && originalStatus === "Pending Stock Approval";
   const isFulfillBackorder = approvalLevel === "fulfill_backorder" && originalStatus === "Partially Completed";
   const isFinalDispenseStep = isStockStep || isFulfillBackorder;
+
+  // สถานะใบเบิกต้องตรงกับขั้นที่กำลังทำ — ถ้ามีคนดำเนินการไปก่อน (เปิดหน้าค้างไว้/กดซ้ำ/อนุมัติพร้อมกัน 2 คน)
+  // ต้องหยุดก่อนแก้รายการ ไม่งั้นยอดจ่ายเดิมจะถูกเขียนทับ หรือใบที่จ่ายของไปแล้วถูกปฏิเสธโดยสต๊อกไม่คืน
+  if (!isManagerStep && !isStockStep && !isFulfillBackorder) {
+    return { success: false, message: `ใบเบิกนี้ถูกดำเนินการไปแล้ว (สถานะปัจจุบัน: ${originalStatus}) กรุณาโหลดรายการใหม่` };
+  }
 
   const inventoryDeltas: any[] = [];
   let hasDispensedItems = false;
@@ -231,7 +253,7 @@ async function approveRequisition(
     const stillBO = (after ?? []).some((i: any) => i.is_backordered === true);
     newStatus = stillBO ? "Partially Completed" : "Completed";
     const existing = req.stock_approval_note || "";
-    const note = `Fulfilled backorder by ${approver.name} on ${new Date().toLocaleString("th-TH")}. ${(notes || "").trim()}`;
+    const note = `Fulfilled backorder by ${approver.name} on ${new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}. ${(notes || "").trim()}`;
     upd.stock_approval_note = existing ? existing + "\n" + note : note;
   } else if (isManagerStep) {
     Object.assign(upd, {
@@ -360,11 +382,13 @@ async function manuallyComplete(reqId: string, user: any) {
   const { data: req } = await db.from("requisitions").select("id,status,manager_approval_note").eq("id", reqId).maybeSingle();
   if (!req) return { success: false, message: "ไม่พบใบเบิก" };
   if (req.status !== "Partially Completed") return { success: false, message: "ใบเบิกไม่ได้อยู่สถานะ 'จ่ายบางส่วน'" };
-  const note = `Manually force-completed by ${user.name} on ${new Date().toLocaleString("th-TH")}`;
+  const note = `Manually force-completed by ${user.name} on ${new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}`;
   const existing = req.manager_approval_note || "";
   await db.from("requisitions").update({
     status: "Completed", manager_approval_note: existing ? existing + "\n" + note : note, updated_at: new Date().toISOString(),
   }).eq("id", reqId);
+  // ปิดค้างจ่ายแล้ว รายการต้องไม่ถูกนับเป็น "ค้างจ่าย" อีก (แดชบอร์ด/รายงานค้างจ่าย)
+  await db.from("requisition_items").update({ is_backordered: false }).eq("requisition_id", reqId).eq("is_backordered", true);
   await updateRequisitionPdf(reqId);
   return { success: true, newStatus: "Completed" };
 }
