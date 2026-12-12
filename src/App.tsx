@@ -85,6 +85,8 @@ export default function App() {
       else window.history.pushState(null, "", pathOf(t));
     }
   };
+  // เปลี่ยนหน้าแล้วเลื่อนกลับขึ้นบนสุด (เนื้อหาเลื่อนใน #app-scroll ไม่ใช่ทั้งหน้า)
+  useEffect(() => { document.getElementById("app-scroll")?.scrollTo(0, 0); }, [tab]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
@@ -310,9 +312,9 @@ export default function App() {
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen bg-app font-sans">
+      <div className="flex h-[100dvh] overflow-hidden bg-app font-sans">
         {/* Sidebar (desktop) — ย่อ/ขยายได้ */}
-        <aside className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-[width] duration-200 lg:flex ${collapsed ? "w-[76px]" : "w-64"}`}><Sidebar mini={collapsed} /></aside>
+        <aside className={`hidden h-full shrink-0 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-[width] duration-200 lg:flex ${collapsed ? "w-[76px]" : "w-64"}`}><Sidebar mini={collapsed} /></aside>
 
         {/* Sidebar (mobile drawer) */}
         {mobileOpen && (
@@ -323,8 +325,9 @@ export default function App() {
         )}
 
         {/* Main */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200/80 bg-white px-3 sm:gap-3 pb-2.5 sm:px-4 lg:px-5 lg:pt-2.5" style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* หัวโปรแกรมอยู่นอกส่วนที่เลื่อน — iOS 26 Safari จะไม่เบลอทับหัว (scroll-edge effect ใช้กับการเลื่อนทั้งหน้าเท่านั้น) */}
+          <header className="relative z-30 flex shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white px-3 sm:gap-3 pb-2.5 sm:px-4 lg:px-5 lg:pt-2.5" style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}>
             <button onClick={toggleCollapsed} title={collapsed ? "ขยายเมนู" : "ย่อเมนู"} aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
               className="hidden h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none bg-transparent text-slate-500 transition hover:bg-brand-50 hover:text-brand-800 lg:flex">
               {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
@@ -377,7 +380,9 @@ export default function App() {
               )}
             </div>
           </header>
-          <main className="mx-auto w-full max-w-7xl flex-1 p-5 pb-24 sm:p-8 lg:pb-8">{render()}</main>
+          <div id="app-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <main className="mx-auto w-full max-w-7xl p-5 pb-24 sm:p-8 lg:pb-8">{render()}</main>
+          </div>
         </div>
 
         {/* Bottom nav (mobile) */}
