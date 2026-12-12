@@ -76,7 +76,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
   return (
     <div className="relative min-h-screen overflow-hidden font-sans text-white">
-      {/* ภาพสะพานทางเดินเต็มจอ ครึ่งล่างไล่สีตามธีมที่ผู้ใช้เลือก */}
+      {/* ภาพสะพานทางเดินเต็มจอ สีจริง ไม่ย้อมสี */}
       <picture>
         <source media="(max-width: 767px)" srcSet="/img/login-skywalk-sm.webp" />
         <img
@@ -90,7 +90,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
         className="fixed inset-0"
         style={{
           background:
-            "linear-gradient(to bottom, rgba(0,0,0,.3), transparent 16%, transparent 42%, color-mix(in srgb, var(--brand) 55%, transparent) 68%, color-mix(in srgb, var(--brand) 70%, #000) 100%)",
+            "linear-gradient(to bottom, rgba(0,0,0,.3), transparent 16%, transparent 82%, rgba(0,0,0,.4) 100%)",
         }}
       />
 
