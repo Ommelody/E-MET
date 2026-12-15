@@ -35,5 +35,16 @@ TXT
 
 ZIP="$(cd "$OUT" && pwd)/$NAME-$VERSION.zip"
 rm -f "$ZIP"
-(cd "$(dirname "$STAGE")" && zip -qr -X -UN=UTF8 "$ZIP" "$NAME")
+# ใช้ Python zipfile เพื่อให้ชื่อไฟล์ภาษาไทยมี UTF-8 flag (Windows แตกไฟล์แล้วชื่อไม่เพี้ยน)
+python3 - "$(dirname "$STAGE")" "$NAME" "$ZIP" <<'PY'
+import os, sys, zipfile
+root, name, out = sys.argv[1:4]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for d, _, files in os.walk(os.path.join(root, name)):
+        for f in sorted(files):
+            full = os.path.join(d, f)
+            info = zipfile.ZipInfo.from_file(full, os.path.relpath(full, root))
+            if f.endswith((".sh", ".mjs")): info.external_attr = (0o100755 << 16)
+            with open(full, "rb") as fh: z.writestr(info, fh.read(), zipfile.ZIP_DEFLATED)
+PY
 echo "$ZIP"
