@@ -35,5 +35,5 @@ TXT
 
 ZIP="$(cd "$OUT" && pwd)/$NAME-$VERSION.zip"
 rm -f "$ZIP"
-(cd "$(dirname "$STAGE")" && zip -qr -X "$ZIP" "$NAME")
+(cd "$(dirname "$STAGE")" && zip -qr -X -UN=UTF8 "$ZIP" "$NAME")
 echo "$ZIP"
