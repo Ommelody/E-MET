@@ -9,7 +9,7 @@
  *   4) สร้างโปรเจกต์ Pages  5) ตั้งค่า SUPABASE_URL / SUPABASE_SERVICE_KEY  6) deploy
  */
 import { spawnSync } from "node:child_process";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(APP_DIR);
 const isWin = process.platform === "win32";
-const rl = createInterface({ input: process.stdin, output: process.stdout });
+const rl = createInterface({ input: process.stdin, terminal: false });
+const lines = rl[Symbol.asyncIterator]();
 
 const say = (s) => console.log(`\n\x1b[1;36m▶ ${s}\x1b[0m`);
 const fail = (s) => { console.error(`\n\x1b[1;31m✖ ${s}\x1b[0m`); process.exit(1); };
@@ -29,7 +30,10 @@ function run(cmd, args, opts = {}) {
 }
 
 async function ask(q, def = "") {
-  const a = (await rl.question(`${q}${def ? ` [${def}]` : ""}: `)).trim();
+  process.stdout.write(`${q}${def ? ` [${def}]` : ""}: `);
+  const { value, done } = await lines.next();
+  const a = done ? "" : String(value).trim();
+  if (!process.stdin.isTTY) console.log(a);
   return a || def;
 }
 
@@ -40,7 +44,7 @@ if (!existsSync("package.json")) fail("ไม่พบ package.json — ให�
 console.log("\n==============================================");
 console.log("  ติดตั้ง THAMC e-Material บน Cloudflare Pages");
 console.log("==============================================");
-console.log("เตรียมไว้ก่อน: Supabase Project URL และ secret/service_role key (ดูคู่มือ ขั้นตอนที่ 2)\n");
+console.log("เตรียมไว้ก่อน: Supabase Project URL และ secret/service_role key (ดูคู่มือการติดตั้ง ข้อ 3.3)\n");
 
 const project = (await ask("ชื่อโปรเจกต์บน Cloudflare (ภาษาอังกฤษตัวเล็ก ตัวเลข และ - )", "e-material"))
   .toLowerCase().replace(/[^a-z0-9-]/g, "-");
