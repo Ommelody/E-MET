@@ -21,6 +21,11 @@ Deploy บน **Cloudflare Pages**: หน้าเว็บ (`dist/`) เสิ
 └─ src/                     # frontend (React) — เรียก API แบบ same-origin (/api)
 ```
 
+## ติดตั้งที่หน่วยงานอื่น (แพ็คติดตั้งสำเร็จรูป)
+ดู [`install/คู่มือการติดตั้ง.md`](install/คู่มือการติดตั้ง.md) — มีไฟล์ SQL สร้างฐานข้อมูลใหม่ทั้งหมด (`install/database/`),
+ตัวช่วย deploy อัตโนมัติ (`install/install-windows.bat`) และแม่แบบนำเข้าข้อมูล (`install/templates/`)
+สร้างไฟล์ zip สำหรับส่งต่อ: `bash scripts/make-install-package.sh <โฟลเดอร์ปลายทาง> [คู่มือการติดตั้ง.pdf] [คู่มือการใช้งาน.pdf]`
+
 ## รันในเครื่อง
 ```bash
 cp .dev.vars.example .dev.vars   # แล้วกรอก SUPABASE_URL + SUPABASE_SERVICE_KEY
