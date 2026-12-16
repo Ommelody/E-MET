@@ -12,6 +12,7 @@ interface ExtForm { id: string; name: string; type: ExtType; enabled: boolean; u
 interface StorageForm { mode: "database" | "custom"; supabaseUrl: string; serviceKey: string; docsBucket: string; imagesBucket: string }
 interface FormValue {
   productionLabel: string;
+  production: { supabaseUrl: string; serviceKey: string };
   defaultEnv: DbEnv;
   storage: Record<DbEnv, StorageForm>;
   demo: { enabled: boolean; label: string; supabaseUrl: string; serviceKey: string };
@@ -32,6 +33,7 @@ function toForm(c: any): FormValue {
   const ext = (list: any[]) => (list ?? []).map((x) => ({ ...x, token: "" }));
   return {
     productionLabel: c.productionLabel,
+    production: { supabaseUrl: c.production.supabaseUrl, serviceKey: "" },
     defaultEnv: c.defaultEnv,
     storage: { production: { ...c.storage.production, serviceKey: "" }, demo: { ...c.storage.demo, serviceKey: "" } },
     demo: { ...c.demo, serviceKey: "" },
@@ -138,6 +140,9 @@ export default function Connections({ user }: { user: User }) {
     try {
       const value = {
         ...form,
+        production: form.production.supabaseUrl
+          ? { ...form.production, serviceKey: form.production.serviceKey || undefined }
+          : { supabaseUrl: "", serviceKey: { clear: true } },
         demo: { ...form.demo, serviceKey: form.demo.serviceKey || undefined },
         cloudflare: { ...form.cloudflare, apiToken: form.cloudflare.apiToken || undefined },
         storage: {
@@ -322,16 +327,27 @@ export default function Connections({ user }: { user: User }) {
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="ชื่อที่แสดงในหน้าเข้าสู่ระบบ"><input className={inputClass} value={form.productionLabel} onChange={(e) => setForm({ ...form, productionLabel: e.target.value })} /></Field>
-              <Field label="Supabase URL (ที่ระบบใช้อยู่)"><input className={inputClass + " font-mono"} value={rt.production.supabaseUrl} readOnly /></Field>
-              <Field label="Service Role Key"><input className={inputClass + " font-mono"} value={rt.production.serviceKey.set ? `ตั้งไว้แล้ว (${rt.production.serviceKey.hint})` : "ยังไม่ได้ตั้งค่า"} readOnly /></Field>
-              <Field label="SESSION_SECRET (กุญแจ session)"><input className={inputClass} value={rt.production.sessionSecret ? "ตั้งไว้แล้ว" : "ไม่ได้ตั้ง (สร้างจาก Service Role Key อัตโนมัติ)"} readOnly /></Field>
+              <Field label="ที่ระบบใช้อยู่ตอนนี้"><input className={inputClass + " font-mono"} value={`${rt.production.supabaseUrl} (${rt.production.source === "settings" ? "ค่าในหน้านี้" : "ค่าใน Cloudflare"})`} readOnly /></Field>
+              <Field label="Supabase URL ของฐาน Production">
+                <input className={inputClass + " font-mono"} value={form.production.supabaseUrl} placeholder={`${rt.production.cloudflareUrl} (ค่าใน Cloudflare)`}
+                  onChange={(e) => setForm({ ...form, production: { ...form.production, supabaseUrl: e.target.value } })} />
+              </Field>
+              <Field label="Service Role Key ของฐาน Production">
+                <SecretInput value={form.production.serviceKey} onChange={(v) => setForm({ ...form, production: { ...form.production, serviceKey: v } })}
+                  saved={masked.production.serviceKey} placeholder="eyJhbGciOi… หรือ sb_secret_…" />
+              </Field>
             </div>
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-xs text-sky-800">
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-xs leading-relaxed text-sky-800">
               <Info className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>ค่าของ Production อ่านจาก <b>Cloudflare Secrets</b> (SUPABASE_URL, SUPABASE_SERVICE_KEY) เพื่อความปลอดภัย — เปลี่ยนค่าได้ที่แท็บ <b>Cloudflare</b> (ระบบจะทดสอบค่าใหม่ก่อน แล้วส่งเข้า Cloudflare และ deploy ใหม่ให้)</div>
+              <div>
+                เว้นว่างทั้ง 2 ช่อง = ใช้ฐานใน Cloudflare (SUPABASE_URL ปัจจุบัน {rt.production.cloudflareUrl}) ซึ่งเป็นที่เก็บค่าการเชื่อมต่อของหน้านี้ด้วย ·
+                ก่อนบันทึก ระบบจะทดสอบว่าฐานใหม่มีตารางและบัญชี Admin แล้ว (รัน <code>01-schema.sql</code> และ <code>02-initial-data.sql</code> ในฐานใหม่ก่อน) ·
+                <b>บันทึกแล้วต้องเข้าสู่ระบบใหม่</b> ด้วยบัญชีของฐานใหม่
+              </div>
             </div>
             <div className="mt-4">
-              <Button size="sm" variant="outline" disabled={testing === "sb:production"} onClick={() => run("sb:production", () => connectionsApi.testSupabase({ env: "production" }))}>
+              <Button size="sm" variant="outline" disabled={testing === "sb:production"}
+                onClick={() => run("sb:production", () => connectionsApi.testSupabase({ env: "production", url: form.production.supabaseUrl || undefined, serviceKey: form.production.serviceKey || undefined }))}>
                 <RefreshCw className={`h-3.5 w-3.5 ${testing === "sb:production" ? "animate-spin" : ""}`} />ทดสอบการเชื่อมต่อ
               </Button>
               <TestResult result={results["sb:production"]} />
@@ -370,7 +386,7 @@ export default function Connections({ user }: { user: User }) {
               </Field>
               <div className="md:col-span-2">
                 <Field label="Service Role Key ของฐาน Demo">
-                  <SecretInput value={form.demo.serviceKey} onChange={(v) => setDemo({ serviceKey: v })} saved={masked.demo.serviceKey} placeholder="eyJhbGciOi… หรือ sb_secret_…" />
+                  <SecretInput value={form.demo.serviceKey} onChange={(v) => setDemo({ serviceKey: v })} saved={masked.demo.serviceKey} placeholder="ไม่ต้องกรอก ถ้าฐาน Demo คือฐานใน Cloudflare (SUPABASE_URL)" />
                 </Field>
               </div>
             </div>

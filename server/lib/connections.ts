@@ -10,9 +10,9 @@
  * ค่าการเชื่อมต่อของ Production เอง (SUPABASE_URL / SUPABASE_SERVICE_KEY) อยู่ใน Cloudflare Secrets
  * — เปลี่ยนได้จากแท็บ Cloudflare (ส่งค่าเข้า Cloudflare แล้ว deploy ใหม่) ไม่เก็บลงฐานข้อมูล
  */
-import { readOptional, DEFAULT_DEMO_SUPABASE_URL } from "../config";
+import { readOptional, DEFAULT_DEMO_SUPABASE_URL, config } from "../config";
 import { setStorageTarget, DEFAULT_BUCKETS } from "./storage";
-import { prodDb, setDemoTarget } from "../supabase";
+import { configDb, setDemoTarget, setProdTarget } from "../supabase";
 import type { DbEnv } from "./dbEnv";
 
 export const CONNECTIONS_KEY = "connections";
@@ -38,6 +38,8 @@ export interface StorageConn {
 }
 export interface Connections {
   productionLabel: string;
+  /** ฐานข้อมูล Production — ว่าง = ใช้ SUPABASE_URL / SUPABASE_SERVICE_KEY ใน Cloudflare */
+  production: { supabaseUrl: string; serviceKey: string /* ลับ */ };
   /** โหมดที่เลือกไว้ก่อนในหน้าเข้าสู่ระบบ (ถ้าผู้ใช้ยังไม่เคยเลือก) */
   defaultEnv: DbEnv;
   demo: { enabled: boolean; label: string; supabaseUrl: string; serviceKey: string /* ลับ */ };
@@ -50,6 +52,7 @@ const DEFAULT_STORAGE: StorageConn = { mode: "database", supabaseUrl: "", servic
 
 export const DEFAULT_CONNECTIONS: Connections = {
   productionLabel: "Production (ข้อมูลจริง)",
+  production: { supabaseUrl: "", serviceKey: "" },
   defaultEnv: "demo",
   demo: { enabled: false, label: "Demo (ข้อมูลตัวอย่าง)", supabaseUrl: "", serviceKey: "" },
   cloudflare: { accountId: "", projectName: "e-met", apiToken: "" },
@@ -92,6 +95,10 @@ export function normalizeConnections(v: any): Connections {
   const d = DEFAULT_CONNECTIONS;
   return {
     productionLabel: str(v?.productionLabel, 60) || d.productionLabel,
+    production: {
+      supabaseUrl: str(v?.production?.supabaseUrl).replace(/\/+$/, ""),
+      serviceKey: str(v?.production?.serviceKey, 2000),
+    },
     defaultEnv: v?.defaultEnv === "production" ? "production" : v?.defaultEnv === "demo" ? "demo" : d.defaultEnv,
     demo: {
       enabled: !!v?.demo?.enabled,
@@ -115,7 +122,7 @@ let cache: { at: number; value: Connections } | null = null;
 
 export async function getConnections(fresh = false): Promise<Connections> {
   if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
-  const { data, error } = await prodDb().from("app_settings").select("value").eq("key", CONNECTIONS_KEY).maybeSingle();
+  const { data, error } = await configDb().from("app_settings").select("value").eq("key", CONNECTIONS_KEY).maybeSingle();
   if (error) throw new Error(error.message);
   const value = normalizeConnections((data as any)?.value ?? {});
   cache = { at: Date.now(), value };
@@ -123,7 +130,7 @@ export async function getConnections(fresh = false): Promise<Connections> {
 }
 
 export async function saveConnections(value: Connections) {
-  const { error } = await prodDb()
+  const { error } = await configDb()
     .from("app_settings")
     .upsert({ key: CONNECTIONS_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
@@ -152,8 +159,35 @@ export async function demoInfo(): Promise<DemoInfo> {
   const label = c.demo.label;
   if (envUrl && envKey) return { available: true, label, source: "env", url: envUrl.replace(/\/+$/, ""), key: envKey };
   const url = c.demo.supabaseUrl || DEFAULT_DEMO_SUPABASE_URL;
-  if (c.demo.enabled && url && c.demo.serviceKey) return { available: true, label, source: "settings", url, key: c.demo.serviceKey };
+  const key = c.demo.serviceKey || (sameProject(url, configUrl()) ? configKey() : "");
+  if (c.demo.enabled && url && key && !sameProject(url, productionTarget(c).url))
+    return { available: true, label, source: "settings", url, key };
   return { available: false, label, source: "none" };
+}
+
+const safe = (f: () => string) => {
+  try {
+    return f();
+  } catch {
+    return "";
+  }
+};
+const configUrl = () => safe(() => config.supabaseUrl);
+const configKey = () => safe(() => config.supabaseServiceKey);
+
+export function sameProject(a?: string, b?: string) {
+  try {
+    return !!a && !!b && new URL(a).host === new URL(b).host;
+  } catch {
+    return false;
+  }
+}
+
+/** ฐาน Production ที่ใช้จริง: ค่าที่บันทึกในเมนู (ถ้ามีครบ) ไม่เช่นนั้นค่าใน Cloudflare */
+export function productionTarget(c: Connections): { url: string; key: string; source: "settings" | "cloudflare" } {
+  if (c.production.supabaseUrl && c.production.serviceKey)
+    return { url: c.production.supabaseUrl, key: c.production.serviceKey, source: "settings" };
+  return { url: configUrl(), key: configKey(), source: "cloudflare" };
 }
 
 /** เรียกก่อนเริ่มทำงานของ request: เตรียม client ของฐาน demo + ที่เก็บไฟล์ของโหมดนั้น (ไม่ throw) */
@@ -164,6 +198,8 @@ export async function prepareEnv(env: DbEnv): Promise<boolean> {
   } catch {
     /* ใช้ค่าเริ่มต้น */
   }
+  const prod = productionTarget(c);
+  setProdTarget(prod.source === "settings" ? { url: prod.url, key: prod.key } : null);
   const st = c.storage[env];
   setStorageTarget(env, {
     url: st.mode === "custom" ? st.supabaseUrl : "",
@@ -184,6 +220,7 @@ export const maskSecret = (v: string): SecretView => ({ set: !!v, hint: v ? "•
 export function maskedConnections(c: Connections) {
   return {
     ...c,
+    production: { ...c.production, serviceKey: maskSecret(c.production.serviceKey) },
     demo: { ...c.demo, serviceKey: maskSecret(c.demo.serviceKey) },
     cloudflare: { ...c.cloudflare, apiToken: maskSecret(c.cloudflare.apiToken) },
     external: {
@@ -219,6 +256,11 @@ export function mergeConnections(before: Connections, input: any): Connections {
   });
   return normalizeConnections({
     productionLabel: input?.productionLabel ?? before.productionLabel,
+    production: {
+      ...before.production,
+      ...(input?.production ?? {}),
+      serviceKey: secret(input?.production?.serviceKey, before.production.serviceKey),
+    },
     defaultEnv: input?.defaultEnv ?? before.defaultEnv,
     storage: { production: stMerge("production"), demo: stMerge("demo") },
     demo: {

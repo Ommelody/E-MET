@@ -26,15 +26,28 @@ export function clientFor(url: string, key: string): SupabaseClient {
   return c;
 }
 
-/** ฐานข้อมูล production เสมอ ไม่ว่า request จะอยู่โหมดไหน (ใช้เก็บค่าการเชื่อมต่อ) */
-export function prodDb(): SupabaseClient {
+/**
+ * ฐานที่เก็บค่าการเชื่อมต่อ (app_settings.connections) = SUPABASE_URL / SUPABASE_SERVICE_KEY ใน Cloudflare เสมอ
+ * ใช้เริ่มต้นระบบ ก่อนรู้ว่าฐานข้อมูล Production / Demo จริงอยู่ที่ไหน
+ */
+export function configDb(): SupabaseClient {
   return clientFor(config.supabaseUrl, config.supabaseServiceKey);
 }
 
-// ค่าการเชื่อมต่อฐาน demo ที่ resolve แล้ว (ตั้งโดย lib/connections.ts ก่อนเริ่ม request โหมด demo)
-let demoTarget: { url: string; key: string } | null = null;
-export function setDemoTarget(t: { url: string; key: string } | null) {
+// ค่าการเชื่อมต่อที่ resolve แล้ว (ตั้งโดย lib/connections.ts ก่อนเริ่มแต่ละ request)
+type Target = { url: string; key: string };
+let demoTarget: Target | null = null;
+let prodTarget: Target | null = null; // null = ใช้ฐานเดียวกับ configDb
+export function setDemoTarget(t: Target | null) {
   demoTarget = t;
+}
+export function setProdTarget(t: Target | null) {
+  prodTarget = t;
+}
+
+/** ฐานข้อมูล Production (ค่าในเมนู "การเชื่อมต่อระบบ" ถ้าตั้งไว้ ไม่เช่นนั้น = ฐานใน Cloudflare) */
+export function prodDb(): SupabaseClient {
+  return prodTarget ? clientFor(prodTarget.url, prodTarget.key) : configDb();
 }
 
 function getClient(): SupabaseClient {
