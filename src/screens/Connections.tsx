@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Database, FlaskConical, Cloud, Plug, Save, Shield, CheckCircle2, XCircle, Info, Plus, Trash2, Send, KeyRound, RefreshCw, Webhook,
+  Database, FlaskConical, Cloud, Plug, Save, Shield, CheckCircle2, XCircle, Info, Plus, Trash2, Send, KeyRound, RefreshCw, Webhook, HardDrive,
 } from "lucide-react";
 import { connectionsApi, type DbEnv } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
@@ -9,8 +9,11 @@ import type { User } from "../types";
 interface SecretView { set: boolean; hint: string }
 type ExtType = "webhook" | "line" | "api";
 interface ExtForm { id: string; name: string; type: ExtType; enabled: boolean; url: string; token: string; target: string; note: string }
+interface StorageForm { mode: "database" | "custom"; supabaseUrl: string; serviceKey: string; docsBucket: string; imagesBucket: string }
 interface FormValue {
   productionLabel: string;
+  defaultEnv: DbEnv;
+  storage: Record<DbEnv, StorageForm>;
   demo: { enabled: boolean; label: string; supabaseUrl: string; serviceKey: string };
   cloudflare: { accountId: string; projectName: string; apiToken: string };
   external: Record<DbEnv, ExtForm[]>;
@@ -29,6 +32,8 @@ function toForm(c: any): FormValue {
   const ext = (list: any[]) => (list ?? []).map((x) => ({ ...x, token: "" }));
   return {
     productionLabel: c.productionLabel,
+    defaultEnv: c.defaultEnv,
+    storage: { production: { ...c.storage.production, serviceKey: "" }, demo: { ...c.storage.demo, serviceKey: "" } },
     demo: { ...c.demo, serviceKey: "" },
     cloudflare: { ...c.cloudflare, apiToken: "" },
     external: { production: ext(c.external.production), demo: ext(c.external.demo) },
@@ -135,6 +140,10 @@ export default function Connections({ user }: { user: User }) {
         ...form,
         demo: { ...form.demo, serviceKey: form.demo.serviceKey || undefined },
         cloudflare: { ...form.cloudflare, apiToken: form.cloudflare.apiToken || undefined },
+        storage: {
+          production: { ...form.storage.production, serviceKey: form.storage.production.serviceKey || undefined },
+          demo: { ...form.storage.demo, serviceKey: form.storage.demo.serviceKey || undefined },
+        },
       };
       apply(await connectionsApi.save(value));
       toast.push({ type: "success", msg: "บันทึกการเชื่อมต่อแล้ว" });
@@ -166,6 +175,58 @@ export default function Connections({ user }: { user: User }) {
   const tabBtn = (id: TabId, icon: React.ReactNode, label: string) => (
     <button onClick={() => setTab(id)} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === id ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}>{icon}{label}</button>
   );
+
+  // ── ที่เก็บใบงานและรูปภาพ (แยกตามโหมด) ──
+  const storageCard = (env: DbEnv) => {
+    const st = form.storage[env];
+    const set = (patch: Partial<StorageForm>) => setForm({ ...form, storage: { ...form.storage, [env]: { ...st, ...patch } } });
+    const rk = `st:${env}`;
+    const r = results[rk];
+    return (
+      <Card className="p-5">
+        <h3 className="m-0 mb-1 flex items-center gap-2 text-base font-bold text-slate-800"><HardDrive className="h-[18px] w-[18px] text-brand" />ที่เก็บใบงานและรูปภาพ</h3>
+        <p className="mb-4 mt-0 text-xs text-slate-500">ใบเบิก/ใบจ่าย (PDF) และรูปภาพพัสดุของโหมด {env === "demo" ? "Demo" : "Production"} · เปลี่ยนที่เก็บแล้ว ไฟล์เดิมไม่ถูกย้ายให้อัตโนมัติ</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="md:col-span-2">
+            <Field label="ที่เก็บไฟล์">
+              <select className={inputClass} value={st.mode} onChange={(e) => set({ mode: e.target.value as StorageForm["mode"] })}>
+                <option value="database">Storage ของโปรเจกต์ Supabase เดียวกับฐานข้อมูลนี้ (ค่าเริ่มต้น)</option>
+                <option value="custom">Supabase Storage โปรเจกต์อื่น</option>
+              </select>
+            </Field>
+          </div>
+          {st.mode === "custom" && (
+            <>
+              <Field label="Supabase URL ของที่เก็บไฟล์"><input className={inputClass + " font-mono"} value={st.supabaseUrl} placeholder="https://xxxx.supabase.co" onChange={(e) => set({ supabaseUrl: e.target.value })} /></Field>
+              <Field label="Service Role Key ของที่เก็บไฟล์"><SecretInput value={st.serviceKey} onChange={(v) => set({ serviceKey: v })} saved={masked.storage[env].serviceKey} /></Field>
+            </>
+          )}
+          <Field label="บัคเก็ตใบงาน (PDF) — แบบ private"><input className={inputClass + " font-mono"} value={st.docsBucket} onChange={(e) => set({ docsBucket: e.target.value })} /></Field>
+          <Field label="บัคเก็ตรูปภาพพัสดุ — แบบ public"><input className={inputClass + " font-mono"} value={st.imagesBucket} onChange={(e) => set({ imagesBucket: e.target.value })} /></Field>
+        </div>
+        <div className="mt-4">
+          <Button size="sm" variant="outline" disabled={testing === rk}
+            onClick={() => run(rk, () => connectionsApi.testStorage({ env, ...st, serviceKey: st.serviceKey || undefined }))}>
+            <RefreshCw className={`h-3.5 w-3.5 ${testing === rk ? "animate-spin" : ""}`} />ตรวจบัคเก็ต
+          </Button>
+          {r && (r.error ? (
+            <p className="m-0 mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{r.error}</p>
+          ) : (
+            <div className={`mt-3 rounded-lg border px-3 py-2.5 text-xs ${r.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+              {r.buckets.map((b: any) => (
+                <div key={b.kind} className="flex items-center gap-1.5">
+                  {b.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> : <XCircle className="h-3.5 w-3.5 text-rose-600" />}
+                  <span className="font-mono">{b.name}</span>
+                  <span className="text-slate-500">{b.ok ? (b.public ? "public" : "private") : `ไม่พบบัคเก็ต (${b.error || "error"})`}</span>
+                </div>
+              ))}
+              {!r.ok && <div className="mt-1 text-slate-600">สร้างบัคเก็ตใน Supabase → Storage ก่อน (รูปภาพต้องเป็น public, ใบงานเป็น private)</div>}
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
+  };
 
   // ── การเชื่อมต่อภายนอก (แยกตามโหมด) ──
   const externalCard = (env: DbEnv) => {
@@ -276,6 +337,7 @@ export default function Connections({ user }: { user: User }) {
               <TestResult result={results["sb:production"]} />
             </div>
           </Card>
+          {storageCard("production")}
           {externalCard("production")}
         </div>
       )}
@@ -299,7 +361,13 @@ export default function Connections({ user }: { user: User }) {
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="ชื่อที่แสดงในหน้าเข้าสู่ระบบ"><input className={inputClass} value={form.demo.label} onChange={(e) => setDemo({ label: e.target.value })} /></Field>
-              <Field label="Supabase URL ของฐาน Demo"><input className={inputClass + " font-mono"} value={form.demo.supabaseUrl} placeholder="https://xxxx.supabase.co" onChange={(e) => setDemo({ supabaseUrl: e.target.value })} /></Field>
+              <Field label="Supabase URL ของฐาน Demo"><input className={inputClass + " font-mono"} value={form.demo.supabaseUrl} placeholder={`${rt.demo.defaultUrl} (ค่าเริ่มต้น)`} onChange={(e) => setDemo({ supabaseUrl: e.target.value })} /></Field>
+              <Field label="โหมดที่เลือกไว้ก่อนในหน้าเข้าสู่ระบบ">
+                <select className={inputClass} value={form.defaultEnv} onChange={(e) => setForm({ ...form, defaultEnv: e.target.value as DbEnv })}>
+                  <option value="demo">Demo</option>
+                  <option value="production">Production</option>
+                </select>
+              </Field>
               <div className="md:col-span-2">
                 <Field label="Service Role Key ของฐาน Demo">
                   <SecretInput value={form.demo.serviceKey} onChange={(v) => setDemo({ serviceKey: v })} saved={masked.demo.serviceKey} placeholder="eyJhbGciOi… หรือ sb_secret_…" />
@@ -319,6 +387,7 @@ export default function Connections({ user }: { user: User }) {
               3. รัน <code>03-demo-data.sql</code> (ข้อมูลตัวอย่าง: หน่วยงาน ผู้ใช้ และวัสดุ) · 4. คัดลอก Project URL และ service_role key มาใส่ด้านบน กดทดสอบ แล้วบันทึก
             </div>
           </Card>
+          {storageCard("demo")}
           {externalCard("demo")}
         </div>
       )}

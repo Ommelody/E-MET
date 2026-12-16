@@ -10,7 +10,8 @@
  * ค่าการเชื่อมต่อของ Production เอง (SUPABASE_URL / SUPABASE_SERVICE_KEY) อยู่ใน Cloudflare Secrets
  * — เปลี่ยนได้จากแท็บ Cloudflare (ส่งค่าเข้า Cloudflare แล้ว deploy ใหม่) ไม่เก็บลงฐานข้อมูล
  */
-import { readOptional } from "../config";
+import { readOptional, DEFAULT_DEMO_SUPABASE_URL } from "../config";
+import { setStorageTarget, DEFAULT_BUCKETS } from "./storage";
 import { prodDb, setDemoTarget } from "../supabase";
 import type { DbEnv } from "./dbEnv";
 
@@ -27,18 +28,33 @@ export interface ExternalConn {
   target: string; // เช่น LINE user/group id
   note: string;
 }
+/** ที่เก็บใบงาน (PDF) และรูปภาพ — "database" = Storage ของโปรเจกต์ Supabase เดียวกับฐานข้อมูล */
+export interface StorageConn {
+  mode: "database" | "custom";
+  supabaseUrl: string;
+  serviceKey: string; // ลับ
+  docsBucket: string;
+  imagesBucket: string;
+}
 export interface Connections {
   productionLabel: string;
+  /** โหมดที่เลือกไว้ก่อนในหน้าเข้าสู่ระบบ (ถ้าผู้ใช้ยังไม่เคยเลือก) */
+  defaultEnv: DbEnv;
   demo: { enabled: boolean; label: string; supabaseUrl: string; serviceKey: string /* ลับ */ };
   cloudflare: { accountId: string; projectName: string; apiToken: string /* ลับ */ };
   external: Record<DbEnv, ExternalConn[]>;
+  storage: Record<DbEnv, StorageConn>;
 }
+
+const DEFAULT_STORAGE: StorageConn = { mode: "database", supabaseUrl: "", serviceKey: "", docsBucket: DEFAULT_BUCKETS.docs, imagesBucket: DEFAULT_BUCKETS.images };
 
 export const DEFAULT_CONNECTIONS: Connections = {
   productionLabel: "Production (ข้อมูลจริง)",
+  defaultEnv: "demo",
   demo: { enabled: false, label: "Demo (ข้อมูลตัวอย่าง)", supabaseUrl: "", serviceKey: "" },
   cloudflare: { accountId: "", projectName: "e-met", apiToken: "" },
   external: { production: [], demo: [] },
+  storage: { production: DEFAULT_STORAGE, demo: DEFAULT_STORAGE },
 };
 
 const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -58,10 +74,25 @@ function normExternal(list: unknown): ExternalConn[] {
   }));
 }
 
+const bucketName = (v: unknown, def: string) => {
+  const b = str(v, 63).toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{1,62}$/.test(b) ? b : def;
+};
+function normStorage(x: any): StorageConn {
+  return {
+    mode: x?.mode === "custom" ? "custom" : "database",
+    supabaseUrl: str(x?.supabaseUrl).replace(/\/+$/, ""),
+    serviceKey: str(x?.serviceKey, 2000),
+    docsBucket: bucketName(x?.docsBucket, DEFAULT_BUCKETS.docs),
+    imagesBucket: bucketName(x?.imagesBucket, DEFAULT_BUCKETS.images),
+  };
+}
+
 export function normalizeConnections(v: any): Connections {
   const d = DEFAULT_CONNECTIONS;
   return {
     productionLabel: str(v?.productionLabel, 60) || d.productionLabel,
+    defaultEnv: v?.defaultEnv === "production" ? "production" : v?.defaultEnv === "demo" ? "demo" : d.defaultEnv,
     demo: {
       enabled: !!v?.demo?.enabled,
       label: str(v?.demo?.label, 60) || d.demo.label,
@@ -74,6 +105,7 @@ export function normalizeConnections(v: any): Connections {
       apiToken: str(v?.cloudflare?.apiToken, 200),
     },
     external: { production: normExternal(v?.external?.production), demo: normExternal(v?.external?.demo) },
+    storage: { production: normStorage(v?.storage?.production), demo: normStorage(v?.storage?.demo) },
   };
 }
 
@@ -109,7 +141,7 @@ export interface DemoInfo {
 }
 
 export async function demoInfo(): Promise<DemoInfo> {
-  const envUrl = readOptional("DEMO_SUPABASE_URL");
+  const envUrl = readOptional("DEMO_SUPABASE_URL") || DEFAULT_DEMO_SUPABASE_URL;
   const envKey = readOptional("DEMO_SUPABASE_SERVICE_KEY");
   let c: Connections = DEFAULT_CONNECTIONS;
   try {
@@ -119,13 +151,26 @@ export async function demoInfo(): Promise<DemoInfo> {
   }
   const label = c.demo.label;
   if (envUrl && envKey) return { available: true, label, source: "env", url: envUrl.replace(/\/+$/, ""), key: envKey };
-  if (c.demo.enabled && c.demo.supabaseUrl && c.demo.serviceKey)
-    return { available: true, label, source: "settings", url: c.demo.supabaseUrl, key: c.demo.serviceKey };
+  const url = c.demo.supabaseUrl || DEFAULT_DEMO_SUPABASE_URL;
+  if (c.demo.enabled && url && c.demo.serviceKey) return { available: true, label, source: "settings", url, key: c.demo.serviceKey };
   return { available: false, label, source: "none" };
 }
 
-/** เรียกก่อนเริ่มทำงานของ request: เตรียม client ของฐาน demo (ไม่ throw — ถ้าใช้ไม่ได้ db จะแจ้ง error เอง) */
+/** เรียกก่อนเริ่มทำงานของ request: เตรียม client ของฐาน demo + ที่เก็บไฟล์ของโหมดนั้น (ไม่ throw) */
 export async function prepareEnv(env: DbEnv): Promise<boolean> {
+  let c: Connections = DEFAULT_CONNECTIONS;
+  try {
+    c = await getConnections();
+  } catch {
+    /* ใช้ค่าเริ่มต้น */
+  }
+  const st = c.storage[env];
+  setStorageTarget(env, {
+    url: st.mode === "custom" ? st.supabaseUrl : "",
+    key: st.mode === "custom" ? st.serviceKey : "",
+    docsBucket: st.docsBucket,
+    imagesBucket: st.imagesBucket,
+  });
   if (env !== "demo") return true;
   const info = await demoInfo();
   setDemoTarget(info.available && info.url && info.key ? { url: info.url, key: info.key } : null);
@@ -145,6 +190,10 @@ export function maskedConnections(c: Connections) {
       production: c.external.production.map((x) => ({ ...x, token: maskSecret(x.token) })),
       demo: c.external.demo.map((x) => ({ ...x, token: maskSecret(x.token) })),
     },
+    storage: {
+      production: { ...c.storage.production, serviceKey: maskSecret(c.storage.production.serviceKey) },
+      demo: { ...c.storage.demo, serviceKey: maskSecret(c.storage.demo.serviceKey) },
+    },
   };
 }
 
@@ -163,8 +212,15 @@ export function mergeConnections(before: Connections, input: any): Connections {
       const old = before.external[env].find((o) => o.id === x?.id);
       return { ...x, token: secret(x?.token, old?.token ?? "") };
     });
+  const stMerge = (env: DbEnv) => ({
+    ...before.storage[env],
+    ...(input?.storage?.[env] ?? {}),
+    serviceKey: secret(input?.storage?.[env]?.serviceKey, before.storage[env].serviceKey),
+  });
   return normalizeConnections({
     productionLabel: input?.productionLabel ?? before.productionLabel,
+    defaultEnv: input?.defaultEnv ?? before.defaultEnv,
+    storage: { production: stMerge("production"), demo: stMerge("demo") },
     demo: {
       ...before.demo,
       ...(input?.demo ?? {}),

@@ -13,6 +13,12 @@ const DEFAULTS: Record<string, string> = {
   SUPABASE_URL: "https://lsvackdwzllxsqzoxbnb.supabase.co",
 };
 
+/**
+ * ฐานข้อมูล Demo เริ่มต้น = โปรเจกต์ Supabase ที่ THAMC ใช้งานมาตั้งแต่แรก ("Thamc e-material")
+ * ใช้คู่กับ DEMO_SUPABASE_SERVICE_KEY หรือ service key ที่บันทึกในเมนู "การเชื่อมต่อระบบ"
+ */
+export const DEFAULT_DEMO_SUPABASE_URL = "https://lsvackdwzllxsqzoxbnb.supabase.co";
+
 export function setEnv(values: EnvRecord) {
   if (values) env = values;
 }
