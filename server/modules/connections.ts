@@ -3,7 +3,8 @@
  * ใช้ได้เฉพาะ Admin ที่เข้าสู่ระบบในโหมด Production (Admin ของฐาน Demo เข้าไม่ได้ เพราะมีค่าลับของระบบจริง)
  */
 import { Router, type Req, type Res } from "../lib/router";
-import { readOptional, envStatus, config } from "../config";
+import { readOptional, envStatus, config, DEFAULT_DEMO_SUPABASE_URL } from "../config";
+import { DEFAULT_BUCKETS } from "../lib/storage";
 import { clientFor } from "../supabase";
 import { logAudit } from "../lib/audit";
 import {
@@ -51,7 +52,8 @@ async function runtimeStatus() {
       available: demo.available,
       source: demo.source,
       supabaseUrl: demo.url ?? "",
-      envOverride: !!(readOptional("DEMO_SUPABASE_URL") && readOptional("DEMO_SUPABASE_SERVICE_KEY")),
+      envOverride: !!readOptional("DEMO_SUPABASE_SERVICE_KEY"),
+      defaultUrl: DEFAULT_DEMO_SUPABASE_URL,
     },
   };
 }
@@ -71,17 +73,26 @@ connectionsRouter.put("/", async (req, res) => {
 
   if (next.demo.supabaseUrl && !/^https?:\/\/[^\s/]+/.test(next.demo.supabaseUrl))
     return res.status(400).json({ error: "Supabase URL ของ Demo ต้องขึ้นต้นด้วย https://" });
-  if (next.demo.enabled && (!next.demo.supabaseUrl || !next.demo.serviceKey) && !(await runtimeStatus()).demo.envOverride)
-    return res.status(400).json({ error: "เปิดโหมด Demo ต้องกรอก Supabase URL และ Service Role Key ของฐาน Demo" });
-  if (sameHost(next.demo.supabaseUrl, config.supabaseUrl))
-    return res.status(400).json({ error: "ฐานข้อมูล Demo ต้องเป็นคนละโปรเจกต์ Supabase กับ Production" });
+  const envOverride = !!readOptional("DEMO_SUPABASE_SERVICE_KEY");
+  if (next.demo.enabled && !next.demo.serviceKey && !envOverride)
+    return res.status(400).json({ error: "เปิดโหมด Demo ต้องกรอก Service Role Key ของฐาน Demo" });
+  const demoUrl = next.demo.supabaseUrl || DEFAULT_DEMO_SUPABASE_URL;
+  if (next.demo.enabled && !envOverride && sameHost(demoUrl, config.supabaseUrl))
+    return res.status(400).json({
+      error: `ฐานข้อมูล Demo (${demoUrl}) ยังเป็นโปรเจกต์เดียวกับ Production — ย้าย Production ไปโปรเจกต์ใหม่ก่อน (แท็บ Cloudflare) แล้วจึงเปิดโหมด Demo`,
+    });
+  for (const env of ["production", "demo"] as DbEnv[]) {
+    const st = next.storage[env];
+    if (st.mode === "custom" && (!/^https?:\/\//.test(st.supabaseUrl) || !st.serviceKey))
+      return res.status(400).json({ error: `ที่เก็บไฟล์ (${env}): เลือก "Supabase โปรเจกต์อื่น" ต้องกรอก URL และ Service Role Key` });
+  }
   for (const env of ["production", "demo"] as DbEnv[]) {
     const bad = next.external[env].find((x) => !x.name || (x.url && !/^https?:\/\//.test(x.url)));
     if (bad) return res.status(400).json({ error: `การเชื่อมต่อภายนอก (${env}): ต้องมีชื่อ และ URL ต้องขึ้นต้นด้วย http:// หรือ https://` });
   }
 
   await saveConnections(next);
-  const changed = (["productionLabel", "demo", "cloudflare", "external"] as (keyof Connections)[]).filter(
+  const changed = (["productionLabel", "defaultEnv", "demo", "cloudflare", "external", "storage"] as (keyof Connections)[]).filter(
     (k) => JSON.stringify(before[k]) !== JSON.stringify(next[k]),
   );
   logAudit({
@@ -104,7 +115,7 @@ connectionsRouter.post("/test-supabase", async (req, res) => {
     } else {
       const saved = await getConnections(true);
       const d = await demoInfo();
-      url ||= saved.demo.supabaseUrl || d.url || "";
+      url ||= saved.demo.supabaseUrl || d.url || DEFAULT_DEMO_SUPABASE_URL;
       key ||= saved.demo.serviceKey || d.key || "";
     }
   }
@@ -121,6 +132,38 @@ connectionsRouter.post("/test-supabase", async (req, res) => {
   );
   const ok = tables.every((t) => t.ok);
   res.json({ ok, ms: Date.now() - started, url, tables, sameAsProduction: env === "demo" && sameHost(url, config.supabaseUrl) });
+});
+
+// POST /test-storage — ตรวจบัคเก็ตที่เก็บไฟล์ { env, mode, supabaseUrl?, serviceKey?, docsBucket, imagesBucket }
+connectionsRouter.post("/test-storage", async (req, res) => {
+  if (!productionOnly(req, res)) return;
+  const env: DbEnv = req.body?.env === "demo" ? "demo" : "production";
+  const saved = (await getConnections(true)).storage[env];
+  const b = req.body ?? {};
+  let url = "";
+  let key = "";
+  if ((b.mode ?? saved.mode) === "custom") {
+    url = String(b.supabaseUrl || saved.supabaseUrl || "").trim().replace(/\/+$/, "");
+    key = String(b.serviceKey || saved.serviceKey || "").trim();
+  } else if (env === "production") {
+    url = config.supabaseUrl;
+    key = config.supabaseServiceKey;
+  } else {
+    const d = await demoInfo();
+    const c = await getConnections(true);
+    url = d.url || c.demo.supabaseUrl || DEFAULT_DEMO_SUPABASE_URL;
+    key = d.key || c.demo.serviceKey;
+  }
+  if (!url || !key) return res.status(400).json({ error: "ยังไม่มี URL หรือ Service Role Key ของที่เก็บไฟล์ให้ทดสอบ" });
+  const storage = clientFor(url, key).storage;
+  const names = { docs: String(b.docsBucket || saved.docsBucket || DEFAULT_BUCKETS.docs), images: String(b.imagesBucket || saved.imagesBucket || DEFAULT_BUCKETS.images) };
+  const buckets = await Promise.all(
+    (Object.entries(names) as [string, string][]).map(async ([kind, name]) => {
+      const { data, error } = await storage.getBucket(name);
+      return { kind, name, ok: !error && !!data, public: data?.public ?? null, error: error ? error.message : undefined };
+    }),
+  );
+  res.json({ ok: buckets.every((x) => x.ok), url, buckets });
 });
 
 // ── Cloudflare ───────────────────────────────────────────────

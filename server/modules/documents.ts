@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { Router } from "../lib/router";
-import { getSignedUrl } from "../lib/storage";
+import { getSignedUrl, downloadFile } from "../lib/storage";
 import { db } from "../supabase";
 
 export const documentsRouter = Router();
@@ -36,7 +36,7 @@ documentsRouter.get("/view", async (req, res) => {
   if (!(await canSeeDocument(req.user, bucket, path))) return res.status(404).send("ไม่พบเอกสาร");
   try {
     // ดาวน์โหลดเนื้อหาจริงแล้วเสิร์ฟด้วย content-type ที่ถูกต้อง (กันเบราว์เซอร์แสดงเป็นข้อความ)
-    const { data, error } = await db.storage.from(bucket).download(path);
+    const { data, error } = await downloadFile(bucket, path);
     if (error || !data) return res.status(404).send("ไม่พบเอกสาร");
     const buf = Buffer.from(await data.arrayBuffer());
     const isHtml = path.toLowerCase().endsWith(".html") || path.toLowerCase().endsWith(".htm");

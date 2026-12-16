@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, X, Database } from "lucide-react";
 import { AppLogo } from "../ui";
-import { authApi, getDbEnv, setDbEnv, type DbEnv } from "../lib/api";
+import { authApi, getDbEnv, setDbEnv, setDefaultDbEnv, clearDbEnv, type DbEnv } from "../lib/api";
 import type { User } from "../types";
 
 export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
@@ -29,11 +29,10 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       .environments()
       .then((r) => {
         setEnvs(r.environments);
-        // โหมดที่เคยเลือกไว้ถูกปิดไปแล้ว → กลับไป production
-        if (!r.environments.some((e) => e.id === getDbEnv())) {
-          setDbEnv("production");
-          setEnv("production");
-        }
+        // โหมดที่เคยเลือกไว้ถูกปิดไปแล้ว → ใช้ค่าเริ่มต้น
+        if (!r.environments.some((e) => e.id === getDbEnv())) clearDbEnv();
+        setDefaultDbEnv(r.environments.some((e) => e.id === r.defaultEnv) ? r.defaultEnv : "production");
+        setEnv(getDbEnv());
       })
       .catch(() => setEnvs([]));
   }, []);

@@ -26,12 +26,16 @@ async function demoUnavailable(req: Req, res: Res) {
 authRouter.get("/environments", async (_req, res) => {
   const demo = await demoInfo();
   let productionLabel = DEFAULT_CONNECTIONS.productionLabel;
+  let defaultEnv = DEFAULT_CONNECTIONS.defaultEnv;
   try {
-    productionLabel = (await getConnections()).productionLabel;
+    const c = await getConnections();
+    productionLabel = c.productionLabel;
+    defaultEnv = c.defaultEnv;
   } catch {
-    /* ใช้ชื่อเริ่มต้น */
+    /* ใช้ค่าเริ่มต้น */
   }
   res.json({
+    defaultEnv: demo.available ? defaultEnv : "production",
     environments: [
       { id: "production", label: productionLabel },
       ...(demo.available ? [{ id: "demo", label: demo.label }] : []),
