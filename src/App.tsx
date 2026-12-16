@@ -23,7 +23,7 @@ import SystemSettings from "./screens/Settings";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
-import { chatApi, badgesApi, type MenuBadges } from "./lib/api";
+import { authApi, chatApi, badgesApi, type MenuBadges } from "./lib/api";
 import { ToastProvider, AppLogo } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
@@ -104,6 +104,35 @@ export default function App() {
     setUser(u);
   };
 
+  // ออกจากระบบ: ลบ session ฝั่งเซิร์ฟเวอร์ (cookie) แล้วล้างข้อมูลในเครื่อง
+  const logout = () => {
+    authApi.logout().catch(() => {});
+    setAndStore(null);
+    setTab(DEFAULT_TAB, true);
+  };
+
+  // เซิร์ฟเวอร์ตอบว่ายังไม่ได้เข้าสู่ระบบ (session หมดอายุ / บัญชีถูกปิด) → กลับหน้าเข้าสู่ระบบ
+  const userRef = useRef(user);
+  userRef.current = user;
+  useEffect(() => {
+    const onUnauthorized = (e: Event) => {
+      if (!userRef.current) return;
+      userRef.current = null;
+      setAndStore(null);
+      window.alert((e as CustomEvent).detail || "กรุณาเข้าสู่ระบบใหม่");
+    };
+    window.addEventListener("emet:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("emet:unauthorized", onUnauthorized);
+  }, []);
+
+  // เปิดแอปแล้วตรวจ session กับเซิร์ฟเวอร์ + อัปเดตชื่อ/แผนก/สิทธิ์ล่าสุด
+  useEffect(() => {
+    if (!user) return;
+    authApi.me().then((u) => {
+      if (u && (u.role !== user.role || u.name !== user.name || u.department !== user.department)) setAndStore({ ...user, ...u });
+    }).catch(() => {});
+  }, [user?.username]);
+
   const visibleNav = useMemo(
     () => NAV.filter((n) => !n.roles || (user && n.roles.includes(user.role))),
     [user]
@@ -149,6 +178,7 @@ export default function App() {
       badgesApi.get(user, localStorage.getItem(seenKey) || undefined, wantStock).then((r) => {
         // บัญชีถูกปิดการใช้งาน/ลบ ระหว่างที่ยังเปิดเว็บอยู่ → ออกจากระบบทันที
         if (r.accountDisabled) {
+          authApi.logout().catch(() => {});
           setAndStore(null);
           window.alert("บัญชีของคุณถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
           return;
@@ -370,7 +400,7 @@ export default function App() {
                         <UserRound className="h-[18px] w-[18px] shrink-0" />ดูโปรไฟล์
                       </button>
                       <div className="mx-2 my-1 border-t border-slate-100" />
-                      <button role="menuitem" onClick={() => { setProfileOpen(false); setAndStore(null); setTab(DEFAULT_TAB, true); }}
+                      <button role="menuitem" onClick={() => { setProfileOpen(false); logout(); }}
                         className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700">
                         <LogOut className="h-[18px] w-[18px] shrink-0" />ออกจากระบบ
                       </button>

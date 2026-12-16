@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { Router } from "../lib/router";
+import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { getPublicUrl, uploadFile, deleteFile } from "../lib/storage";
 import { generateDailyTransactionId } from "../lib/ids";
@@ -93,6 +93,7 @@ inventoryRouter.get("/:id", async (req, res) => {
 
 // ── เพิ่มวัสดุ ─────────────────────────────────────────────────
 inventoryRouter.post("/", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const b = req.body ?? {};
   const { data: existing } = await db.from("inventory").select("id").eq("code", b.code).maybeSingle();
   if (existing) return res.status(409).json({ error: "รหัสวัสดุนี้มีอยู่แล้ว" });
@@ -118,6 +119,7 @@ inventoryRouter.post("/", async (req, res) => {
 
 // ── แก้ไขวัสดุ ─────────────────────────────────────────────────
 inventoryRouter.put("/:id", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const b = req.body ?? {};
   const { data, error } = await db
     .from("inventory")
@@ -142,6 +144,7 @@ inventoryRouter.put("/:id", async (req, res) => {
 
 // ── ลบวัสดุ ────────────────────────────────────────────────────
 inventoryRouter.delete("/:id", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const { error } = await db.from("inventory").delete().eq("id", req.params.id);
   if (error) return res.status(500).json({ error: error.message });
   res.json({ success: true });
@@ -149,6 +152,7 @@ inventoryRouter.delete("/:id", async (req, res) => {
 
 // ── อัปโหลดรูปวัสดุ (base64) ───────────────────────────────────
 inventoryRouter.post("/:id/image", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const id = req.params.id;
   const { base64, mimeType } = req.body ?? {};
   if (!base64) return res.status(400).json({ error: "ไม่มีข้อมูลรูปภาพ" });
@@ -171,6 +175,7 @@ inventoryRouter.post("/:id/image", async (req, res) => {
 
 // ── ลบรูปวัสดุ ─────────────────────────────────────────────────
 inventoryRouter.delete("/:id/image", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const id = req.params.id;
   const { data: cat } = await db.from("catalog").select("item_id,image_path").eq("item_id", id).maybeSingle();
   if (cat?.image_path) await deleteFile("catalog-images", cat.image_path);

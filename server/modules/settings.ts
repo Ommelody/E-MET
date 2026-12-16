@@ -1,4 +1,4 @@
-import { Router } from "../lib/router";
+import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
 import { getSettings, normalizeSettings, validateSettings, SETTINGS_KEY, DEFAULT_SETTINGS, DOC_LABELS } from "../lib/settings";
@@ -13,7 +13,7 @@ settingsRouter.get("/", async (_req, res) => {
 
 // GET — เลขที่เอกสารถัดไป (Admin)
 settingsRouter.get("/next-numbers", async (req, res) => {
-  if ((req.query as any).actorRole !== "Admin") return res.status(403).json({ error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" });
+  if (!requireRole(req, res, ["Admin"])) return;
   try {
     res.json(await peekNextNumbers(await getSettings()));
   } catch (e: any) {
@@ -23,8 +23,8 @@ settingsRouter.get("/next-numbers", async (req, res) => {
 
 // PUT — บันทึกการตั้งค่า (Admin)
 settingsRouter.put("/", async (req, res) => {
-  const { actorRole, actor, actorName, value } = req.body ?? {};
-  if (actorRole !== "Admin") return res.status(403).json({ error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" });
+  if (!requireRole(req, res, ["Admin"])) return;
+  const { value } = req.body ?? {};
   if (!value || typeof value !== "object") return res.status(400).json({ error: "ไม่มีข้อมูลการตั้งค่า" });
 
   const next = normalizeSettings(value);
@@ -39,7 +39,7 @@ settingsRouter.put("/", async (req, res) => {
 
   const changed = Object.keys(next).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((next as any)[k]));
   logAudit({
-    actor, actorName, actorRole, action: "SETTINGS_UPDATE", entityType: "settings", entityId: SETTINGS_KEY,
+    action: "SETTINGS_UPDATE", entityType: "settings", entityId: SETTINGS_KEY,
     detail: changed.length ? `แก้ไข: ${changed.join(", ")}` : "บันทึก (ไม่มีการเปลี่ยนแปลง)",
   });
   res.json({ success: true, settings: next });

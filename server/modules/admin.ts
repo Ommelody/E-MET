@@ -2,6 +2,8 @@ import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { hashPassword } from "../lib/password";
 import { logAudit } from "../lib/audit";
+import { requireRole, type Req, type Res } from "../lib/router";
+import { forgetUser } from "../lib/session";
 
 export const adminRouter = Router();
 
@@ -9,18 +11,13 @@ const ROLES = ["Admin", "Manager", "Staff", "User"];
 const STATUSES = ["active", "pending", "inactive"];
 const STATUS_LABEL: Record<string, string> = { active: "ใช้งาน", pending: "รออนุมัติ", inactive: "ปิดการใช้งาน" };
 
-function actorOf(req: any) {
-  const b = req.body ?? {};
-  return { actor: b.actorUsername || req.query.actorUsername, actorName: b.actorName || req.query.actorName, actorRole: "Admin" };
+// ผู้กระทำมาจาก session ที่เซิร์ฟเวอร์ยืนยันแล้ว (ไม่ใช่ค่าที่หน้าเว็บส่งมา)
+function actorOf(req: Req) {
+  return { actor: req.user.username, actorName: req.user.name, actorRole: req.user.role };
 }
 
-function ensureAdmin(req: any, res: any): boolean {
-  const role = req.query.actorRole || req.body?.actorRole;
-  if (role !== "Admin") {
-    res.status(403).json({ error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" });
-    return false;
-  }
-  return true;
+function ensureAdmin(req: Req, res: Res): boolean {
+  return requireRole(req, res, ["Admin"]);
 }
 
 // ── รายชื่อผู้ใช้ทั้งหมด ────────────────────────────────────────
@@ -48,10 +45,13 @@ adminRouter.put("/users/:username", async (req, res) => {
   }
   if (b.status !== undefined) {
     if (!STATUSES.includes(b.status)) return res.status(400).json({ error: "สถานะไม่ถูกต้อง" });
-    if (b.status !== "active" && target === b.actorUsername) {
+    if (b.status !== "active" && target === req.user.username) {
       return res.status(400).json({ error: "ไม่สามารถปิดการใช้งานบัญชีของตนเองได้" });
     }
     upd.status = b.status;
+  }
+  if (b.role !== undefined && b.role !== "Admin" && target === req.user.username) {
+    return res.status(400).json({ error: "ไม่สามารถลดสิทธิ์ Admin ของตนเองได้" });
   }
   if (b.password) upd.password = await hashPassword(b.password);
 
@@ -59,6 +59,7 @@ adminRouter.put("/users/:username", async (req, res) => {
   const { data, error } = await db.from("users").update(upd).eq("username", target).select("username");
   if (error) return res.status(500).json({ error: error.message });
   if (!data || data.length === 0) return res.status(404).json({ error: "ไม่พบผู้ใช้งาน" });
+  forgetUser(target);
 
   if (upd.status && before?.status !== upd.status) {
     const action = before?.status === "pending" && upd.status === "active" ? "APPROVE_USER"
@@ -73,8 +74,7 @@ adminRouter.put("/users/:username", async (req, res) => {
 adminRouter.delete("/users/:username", async (req, res) => {
   if (!ensureAdmin(req, res)) return;
   const target = req.params.username;
-  const actor = req.query.actorUsername;
-  if (target === actor) return res.status(400).json({ error: "ไม่สามารถลบบัญชีของตนเองได้" });
+  if (target === req.user.username) return res.status(400).json({ error: "ไม่สามารถลบบัญชีของตนเองได้" });
 
   const { data: refs } = await db.from("requisitions").select("id").eq("requested_by", target).limit(1);
   if (refs && refs.length > 0) {
@@ -82,6 +82,7 @@ adminRouter.delete("/users/:username", async (req, res) => {
   }
   const { error } = await db.from("users").delete().eq("username", target);
   if (error) return res.status(500).json({ error: error.message });
+  forgetUser(target);
   res.json({ success: true });
 });
 
@@ -125,6 +126,7 @@ adminRouter.put("/departments/:id", async (req, res) => {
     .update({ department: name, updated_at: new Date().toISOString() })
     .eq("department", cur.name).select("username");
   if (e2) return res.status(500).json({ error: e2.message });
+  forgetUser();
 
   logAudit({ ...actorOf(req), action: "UPDATE_DEPARTMENT", entityType: "department", entityId: String(cur.id),
     detail: `${cur.name} → ${name} (ผู้ใช้ ${moved?.length || 0} คน)` });

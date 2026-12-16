@@ -36,7 +36,7 @@ const PENDING = ["Pending Manager Approval", "Pending Stock Approval", "Partiall
 // ── สรุปตัวเลขหน้าแดชบอร์ด ─────────────────────────────────────
 dashboardRouter.get("/", async (req, res) => {
   try {
-    const { username = "", role = "" } = req.query as any;
+    const { username, role } = req.user;
     const isStaff = ["Admin", "Manager", "Staff"].includes(role);
     const fiscalStartMonth = (await getSettings()).fiscalYearStartMonth;
     const fiscalOf = makeFiscalOf(fiscalStartMonth);

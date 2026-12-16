@@ -29,6 +29,11 @@ function read(name: string): string | undefined {
   );
 }
 
+/** อ่านค่าที่ไม่บังคับ (เช่น SESSION_SECRET) — คืน undefined ถ้าไม่ได้ตั้ง */
+export function readOptional(name: string): string | undefined {
+  return clean(env[name]) ?? clean(typeof process !== "undefined" ? process.env?.[name] : undefined);
+}
+
 /** สำหรับ /api/health: บอกว่าตัวแปรไหนอ่านได้ (ไม่เปิดเผยค่า) */
 export function envStatus() {
   return {

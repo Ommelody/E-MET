@@ -1,17 +1,20 @@
-import { Router } from "../lib/router";
+import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { generateDailyTransactionId } from "../lib/ids";
 import { recordTransaction } from "../lib/transactions";
 import { logAudit } from "../lib/audit";
 
-export const goodsReceiptRouter = Router();
+// เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
+export const goodsReceiptRouter = Router().allow("Admin", "Manager", "Staff");
 
 goodsReceiptRouter.get("/template", (_req, res) => {
   res.json(["ItemCode", "QuantityReceived", "UnitPrice"]);
 });
 
 goodsReceiptRouter.post("/", async (req, res) => {
-  const info = req.body ?? {};
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
+  // ผู้รับเข้า = ผู้ที่เข้าสู่ระบบ (ไม่ใช้ค่าที่หน้าเว็บส่งมา)
+  const info = { ...(req.body ?? {}), receivedByUsername: req.user.username };
   const items = info.items || [];
   if (!items.length) return res.status(400).json({ error: "No items provided." });
 

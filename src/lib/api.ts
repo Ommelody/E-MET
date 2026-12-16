@@ -6,6 +6,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
+  // ยังไม่ได้เข้าสู่ระบบ / session หมดอายุ / บัญชีถูกปิด → ให้แอปออกจากระบบ
+  if (res.status === 401 && (data as any)?.auth === false) {
+    window.dispatchEvent(new CustomEvent("emet:unauthorized", { detail: (data as any).error }));
+  }
   if (!res.ok) {
     throw new Error((data && (data as any).error) || "เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
   }
@@ -27,6 +31,8 @@ export const authApi = {
     request<User>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   register: (payload: RegisterPayload) =>
     request<{ success: boolean; pending?: boolean }>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  me: () => request<User>("/auth/me"),
+  logout: () => request<{ success: boolean }>("/auth/logout", { method: "POST" }),
   updateProfile: (payload: Partial<User> & { password?: string }) =>
     request<{ success: boolean }>("/auth/profile", { method: "PUT", body: JSON.stringify(payload) }),
 };

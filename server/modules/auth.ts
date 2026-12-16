@@ -3,6 +3,7 @@ import { db } from "../supabase.js";
 import { hashPassword, verifyPassword, needsUpgrade } from "../lib/password.js";
 import { logAudit } from "../lib/audit.js";
 import { background } from "../lib/background.js";
+import { signSession, sessionCookie, clearSessionCookie, forgetUser } from "../lib/session";
 
 /**
  * โมดูล Auth — คงพฤติกรรม/ข้อมูลผู้ใช้เดิมทั้งหมดไว้
@@ -54,7 +55,10 @@ authRouter.post("/login", async (req, res) => {
     background(Promise.resolve(db.from("users").update({ password: newHash }).eq("username", user.username)));
   }
 
-  logAudit({ actor: user.username, actorName: user.name, actorRole: user.role, action: "LOGIN", detail: "เข้าสู่ระบบ" });
+  logAudit({ actor: user.username, actorName: user.name, actorRole: user.role, action: "LOGIN", detail: "เข้าสู่ระบบ", ip: req.ip });
+  // ออก session (cookie HttpOnly) — request ต่อจากนี้เซิร์ฟเวอร์จะรู้ตัวตนจาก cookie นี้เท่านั้น
+  forgetUser(user.username);
+  res.setHeader("Set-Cookie", sessionCookie(await signSession(user.username), req.secure));
   return res.json({
     username: user.username,
     name: user.name,
@@ -64,6 +68,17 @@ authRouter.post("/login", async (req, res) => {
 });
 
 // (login audit)
+
+// ── ออกจากระบบ (ลบ cookie) ─────────────────────────────────────
+authRouter.post("/logout", async (req, res) => {
+  res.setHeader("Set-Cookie", clearSessionCookie(req.secure));
+  res.json({ success: true });
+});
+
+// ── ข้อมูลผู้ใช้ปัจจุบันจาก session (หน้าเว็บใช้ตรวจตอนเปิดแอป) ─────
+authRouter.get("/me", async (req, res) => {
+  res.json(req.user);
+});
 
 // ── ลงทะเบียนผู้ใช้ใหม่ ────────────────────────────────────────
 authRouter.post("/register", async (req, res) => {
@@ -98,8 +113,10 @@ authRouter.post("/register", async (req, res) => {
 
 // ── แก้ไขโปรไฟล์ตัวเอง ────────────────────────────────────────
 authRouter.put("/profile", async (req, res) => {
-  const { username, name, department, password } = req.body ?? {};
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+  // แก้ได้เฉพาะบัญชีของตัวเอง (username มาจาก session ไม่ใช่จากหน้าเว็บ)
+  const username = req.user.username;
+  const { name, department, password } = req.body ?? {};
+  if (!name || !department) return res.status(400).json({ error: "กรอกข้อมูลไม่ครบ" });
 
   const updateData: Record<string, unknown> = {
     name,
@@ -117,5 +134,6 @@ authRouter.put("/profile", async (req, res) => {
   if (!data || data.length === 0) {
     return res.status(404).json({ error: "ไม่พบผู้ใช้งาน" });
   }
+  forgetUser(username);
   res.json({ success: true });
 });

@@ -34,6 +34,14 @@ const healthRouter = Router().get("/", async (_req, res) => {
 
 // ── API routes (ทุกเส้นทางอยู่ใต้ /api) ─────────────────────────
 export const app = new App()
+  // เส้นทางที่ใช้ได้โดยไม่ต้องเข้าสู่ระบบ — นอกนั้นต้องมี session ที่ถูกต้องทั้งหมด
+  .public(
+    "GET /api/health",
+    "POST /api/auth/login",
+    "POST /api/auth/register",
+    "POST /api/auth/logout",
+    "GET /api/auth/departments",
+  )
   .use("/api/health", healthRouter)
   .use("/api/auth", authRouter)
   .use("/api/inventory", inventoryRouter)

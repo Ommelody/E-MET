@@ -1,4 +1,4 @@
-import { Router } from "../lib/router";
+import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 
 export const announcementsRouter = Router();
@@ -48,8 +48,8 @@ announcementsRouter.get("/", async (_req, res) => {
 
 // PUT — บันทึกประกาศ (เฉพาะ Admin)
 announcementsRouter.put("/", async (req, res) => {
-  const { actorRole, value } = req.body ?? {};
-  if (actorRole !== "Admin") return res.status(403).json({ error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" });
+  if (!requireRole(req, res, ["Admin"])) return;
+  const { value } = req.body ?? {};
   if (!value) return res.status(400).json({ error: "ไม่มีข้อมูลประกาศ" });
 
   const { error } = await db

@@ -3,7 +3,8 @@ import { db } from "../supabase";
 import { recordTransactions, STOCK_COUNT_TYPE } from "../lib/transactions";
 import { logAudit } from "../lib/audit";
 
-export const stockCountRouter = Router();
+// เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
+export const stockCountRouter = Router().allow("Admin", "Manager", "Staff");
 
 const MAX_ITEMS = 500;
 const CONFIRM_ROLES = ["Admin", "Manager"];
@@ -21,9 +22,8 @@ const CONFIRM_ROLES = ["Admin", "Manager"];
  */
 stockCountRouter.post("/apply", async (req, res) => {
   const b = req.body ?? {};
-  const username = String(b.username || "").trim();
+  const username = req.user.username; // ผู้ยืนยันปรับยอด = ผู้ที่เข้าสู่ระบบ
   const items: any[] = Array.isArray(b.items) ? b.items : [];
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
   if (!items.length) return res.status(400).json({ error: "ไม่มีรายการที่ต้องปรับยอด" });
   if (items.length > MAX_ITEMS) return res.status(400).json({ error: `ปรับได้ครั้งละไม่เกิน ${MAX_ITEMS} รายการ` });
 

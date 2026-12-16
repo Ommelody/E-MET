@@ -8,6 +8,7 @@
  */
 import { Buffer } from "node:buffer";
 import { runWithContext, type BackgroundContext } from "./background";
+import { authenticate, runAsUser, signSession, sessionCookie, type SessionUser, type Role } from "./session";
 
 export interface Req {
   method: string;
@@ -17,6 +18,17 @@ export interface Req {
   params: Record<string, string>;
   headers: Headers;
   ip?: string;
+  /** ผู้ใช้ที่เข้าสู่ระบบ (ยืนยันจาก cookie ฝั่งเซิร์ฟเวอร์) — มีค่าเสมอในเส้นทางที่ไม่ใช่สาธารณะ */
+  user: SessionUser;
+  /** true ถ้าเรียกผ่าน https (ใช้ตั้ง cookie แบบ Secure) */
+  secure: boolean;
+}
+
+/** ตรวจสิทธิ์ตามบทบาท — ไม่ผ่านจะตอบ 403 แล้วคืน false */
+export function requireRole(req: Req, res: Res, roles: Role[], message?: string): boolean {
+  if (req.user && roles.includes(req.user.role)) return true;
+  res.status(403).json({ error: message || (roles.length === 1 && roles[0] === "Admin" ? "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" : "คุณไม่มีสิทธิ์ใช้งานส่วนนี้") });
+  return false;
 }
 
 type Body = string | Uint8Array | ArrayBuffer | null;
@@ -85,6 +97,12 @@ function compile(path: string) {
 
 export class MiniRouter {
   routes: Route[] = [];
+  /** ถ้ากำหนด: ทุกเส้นทางใน router นี้ใช้ได้เฉพาะบทบาทเหล่านี้ */
+  roles?: Role[];
+  allow(...roles: Role[]) {
+    this.roles = roles;
+    return this;
+  }
   private add(method: Method, path: string, handler: Handler) {
     const { regex, keys } = compile(path);
     this.routes.push({ method, regex, keys, handler });
@@ -105,6 +123,13 @@ export function Router() {
 /** รวม router หลายตัวตาม prefix (เหมือน app.use("/api/xxx", router)) */
 export class App {
   private mounts: { prefix: string; router: MiniRouter }[] = [];
+  /** เส้นทางที่เรียกได้โดยไม่ต้องเข้าสู่ระบบ เช่น "POST /api/auth/login" */
+  private publicRoutes = new Set<string>();
+
+  public(...routes: string[]) {
+    routes.forEach((r) => this.publicRoutes.add(r));
+    return this;
+  }
 
   use(prefix: string, router: MiniRouter) {
     this.mounts.push({ prefix: prefix.replace(/\/+$/, ""), router });
@@ -127,23 +152,52 @@ export class App {
         const params: Record<string, string> = {};
         route.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
 
+        const ip = request.headers.get("CF-Connecting-IP") ?? undefined;
+        const secure = url.protocol === "https:";
+        const isPublic = this.publicRoutes.has(`${method} ${path.replace(/\/+$/, "")}`);
+
+        // ── ยืนยันตัวตนจาก cookie (ทุกเส้นทาง ยกเว้นที่ประกาศเป็นสาธารณะ) ──
+        let user: SessionUser | null = null;
+        let renew = false;
+        if (!isPublic) {
+          try {
+            const auth = await authenticate(request.headers);
+            if (!auth.ok) return Response.json({ error: auth.error, auth: false }, { status: auth.status });
+            user = auth.user;
+            renew = auth.renew;
+          } catch (e: any) {
+            console.error(`[api] auth ${method} ${path}:`, e);
+            return Response.json({ error: "ตรวจสอบการเข้าสู่ระบบไม่สำเร็จ: " + (e?.message || e) }, { status: 500 });
+          }
+        }
+
+        if (user && router.roles && !router.roles.includes(user.role)) {
+          return Response.json({ error: "คุณไม่มีสิทธิ์ใช้งานส่วนนี้" }, { status: 403 });
+        }
+
         const req: Req = {
           method,
           path,
           params,
           query: Object.fromEntries(url.searchParams),
           headers: request.headers,
-          ip: request.headers.get("CF-Connecting-IP") ?? undefined,
+          ip,
           body: await readBody(request),
+          user: user as SessionUser,
+          secure,
         };
         const res = new Res();
         try {
-          await runWithContext(ctx, () => route.handler(req, res));
+          await runWithContext(ctx, () => runAsUser(user, ip, () => route.handler(req, res)));
         } catch (e: any) {
           console.error(`[api] ${method} ${path}:`, e);
           if (!res.sent) res.status(500).json({ error: e?.message || "Internal Server Error" });
         }
         if (!res.sent) res.status(500).json({ error: "No response" });
+        // ต่ออายุ session ให้ผู้ที่ใช้งานต่อเนื่อง
+        if (renew && user && !res.headers.has("Set-Cookie")) {
+          res.headers.append("Set-Cookie", sessionCookie(await signSession(user.username), secure));
+        }
         return res.toResponse();
       }
     }
