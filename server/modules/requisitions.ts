@@ -394,34 +394,45 @@ async function manuallyComplete(reqId: string, user: any) {
 }
 
 // ============================================================ ROUTES
+// ตัวตน/สิทธิ์ของผู้ใช้มาจาก session (req.user) ที่เซิร์ฟเวอร์ยืนยันแล้วเท่านั้น
+
+/** ขั้นอนุมัติแต่ละขั้นต้องมีสิทธิ์ตามนี้ */
+function canApproveLevel(role: string, level: string) {
+  if (level === "manager") return role === "Admin" || role === "Manager";
+  if (level === "stock" || level === "fulfill_backorder") return STAFF_ROLES.includes(role);
+  return false;
+}
+const NO_LEVEL_RIGHT = "คุณไม่มีสิทธิ์อนุมัติในขั้นนี้";
 requisitionsRouter.post("/", async (req, res) => {
   try {
     const { requisition, items } = req.body ?? {};
-    const result = await createRequisition(requisition, items || []);
-    logAudit({ actor: requisition?.requestedBy, actorName: requisition?.requestorName, action: "CREATE_REQUISITION", entityType: "requisition", entityId: result.requisitionId, detail: `สร้างใบเบิก ${(items || []).length} รายการ` });
+    // ผู้เบิกคือผู้ที่เข้าสู่ระบบเสมอ — เบิกในนามคนอื่นไม่ได้
+    const me = req.user;
+    const reqData = { ...(requisition || {}), requestedBy: me.username, requestorName: me.name, requestorDepartment: me.department };
+    const result = await createRequisition(reqData, items || []);
+    logAudit({ action: "CREATE_REQUISITION", entityType: "requisition", entityId: result.requisitionId, detail: `สร้างใบเบิก ${(items || []).length} รายการ` });
     res.json(result);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 requisitionsRouter.get("/", async (req, res) => {
   try {
-    const { username = "", role = "", ...filters } = req.query as any;
-    res.json(await getRequisitions(filters, username, role));
+    const { username: _u, role: _r, ...filters } = req.query as any;
+    res.json(await getRequisitions(filters, req.user.username, req.user.role));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 requisitionsRouter.get("/pending", async (req, res) => {
   try {
-    const { username = "", role = "" } = req.query as any;
-    res.json(await getPendingApprovals(username, role));
+    res.json(await getPendingApprovals(req.user.username, req.user.role));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 // export — คืน flat rows สำหรับเขียน Excel ฝั่ง client (ต้องอยู่ก่อน /:id)
 requisitionsRouter.get("/export", async (req, res) => {
   try {
-    const { username = "", role = "", ...filters } = req.query as any;
-    const list = await getRequisitions(filters, username, role);
+    const { username: _u, role: _r, ...filters } = req.query as any;
+    const list = await getRequisitions(filters, req.user.username, req.user.role);
     const ids = list.map((r) => r.id);
     const items = ids.length ? await db.from("requisition_items").select("*").in("requisition_id", ids) : { data: [] as any[] };
     const invMap: Record<string, any> = {};
@@ -458,15 +469,16 @@ requisitionsRouter.get("/export", async (req, res) => {
 });
 
 requisitionsRouter.post("/batch/list", async (req, res) => {
-  try { res.json(await getRequisitionsForBatchApproval(req.body?.filters || {}, req.body?.user)); }
+  try { res.json(await getRequisitionsForBatchApproval(req.body?.filters || {}, req.user)); }
   catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 requisitionsRouter.post("/batch/approve", async (req, res) => {
   try {
     const b = req.body ?? {};
-    const result = await processBatchApproval(b.requisitionIds, b.approverUsername, b.approvalLevel, b.approvalDecision, b.notes, b.customDraftItems);
-    logAudit({ actor: b.approverUsername, actorRole: b.approvalLevel === "manager" ? "Manager" : "Staff", action: b.approvalDecision === "Approved" ? "APPROVE_BATCH" : "REJECT_BATCH", entityType: "requisition", detail: `${b.approvalDecision === "Approved" ? "อนุมัติ/จ่าย" : "ปฏิเสธ"}เป็นชุด ${(b.requisitionIds || []).length} ใบ (ขั้น ${b.approvalLevel})` });
+    if (!canApproveLevel(req.user.role, b.approvalLevel)) return res.status(403).json({ error: NO_LEVEL_RIGHT });
+    const result = await processBatchApproval(b.requisitionIds, req.user.username, b.approvalLevel, b.approvalDecision, b.notes, b.customDraftItems);
+    logAudit({ action: b.approvalDecision === "Approved" ? "APPROVE_BATCH" : "REJECT_BATCH", entityType: "requisition", detail: `${b.approvalDecision === "Approved" ? "อนุมัติ/จ่าย" : "ปฏิเสธ"}เป็นชุด ${(b.requisitionIds || []).length} ใบ (ขั้น ${b.approvalLevel})` });
     res.json(result);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
@@ -474,7 +486,8 @@ requisitionsRouter.post("/batch/approve", async (req, res) => {
 requisitionsRouter.post("/batch/by-item", async (req, res) => {
   try {
     const b = req.body ?? {};
-    res.json(await processBatchApprovalByItem(b.decisions, b.approverUsername, b.notes));
+    if (!canApproveLevel(req.user.role, "stock")) return res.status(403).json({ error: NO_LEVEL_RIGHT });
+    res.json(await processBatchApprovalByItem(b.decisions, req.user.username, b.notes));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -482,6 +495,10 @@ requisitionsRouter.get("/:id", async (req, res) => {
   try {
     const details = await getRequisitionDetails(req.params.id);
     if (!details) return res.status(404).json({ error: "ไม่พบใบเบิก" });
+    // ผู้ใช้ทั่วไปดูได้เฉพาะใบเบิกของตัวเอง
+    if (!STAFF_ROLES.includes(req.user.role) && (details.requisition as any).requestedBy !== req.user.username) {
+      return res.status(404).json({ error: "ไม่พบใบเบิก" });
+    }
     res.json(details);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
@@ -489,14 +506,15 @@ requisitionsRouter.get("/:id", async (req, res) => {
 requisitionsRouter.post("/:id/approve", async (req, res) => {
   try {
     const b = req.body ?? {};
-    const result = await approveRequisition(req.params.id, b.approverUsername, b.approvalLevel, b.approvalDecision, b.notes, b.dispensedItems || []);
-    logAudit({ actor: b.approverUsername, action: b.approvalDecision === "Approved" ? "APPROVE" : "REJECT", entityType: "requisition", entityId: req.params.id, detail: `${b.approvalDecision === "Approved" ? "อนุมัติ/จ่าย" : "ปฏิเสธ"}ใบเบิก (ขั้น ${b.approvalLevel})` });
+    if (!canApproveLevel(req.user.role, b.approvalLevel)) return res.status(403).json({ error: NO_LEVEL_RIGHT });
+    const result = await approveRequisition(req.params.id, req.user.username, b.approvalLevel, b.approvalDecision, b.notes, b.dispensedItems || []);
+    logAudit({ action: b.approvalDecision === "Approved" ? "APPROVE" : "REJECT", entityType: "requisition", entityId: req.params.id, detail: `${b.approvalDecision === "Approved" ? "อนุมัติ/จ่าย" : "ปฏิเสธ"}ใบเบิก (ขั้น ${b.approvalLevel})` });
     res.json(result);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 requisitionsRouter.post("/:id/complete", async (req, res) => {
-  try { res.json(await manuallyComplete(req.params.id, req.body?.user)); }
+  try { res.json(await manuallyComplete(req.params.id, req.user)); }
   catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 

@@ -17,11 +17,31 @@ import { badgesRouter } from "./modules/badges";
 import { settingsRouter } from "./modules/settings";
 import { Router } from "./lib/router";
 import { envStatus } from "./config";
+import { db } from "./supabase";
 
-const healthRouter = Router().get("/", (_req, res) => res.json({ ok: true, env: envStatus() }));
+// /api/health — ตรวจว่าตั้งค่า env ครบและต่อฐานข้อมูลได้ (ใช้ตรวจหลังติดตั้งระบบใหม่)
+const healthRouter = Router().get("/", async (_req, res) => {
+  const env = envStatus();
+  let database: string;
+  try {
+    const { error } = await db.from("users").select("username").limit(1);
+    database = error ? `error: ${error.message || error.code || "unknown"}` : "ok";
+  } catch (e: any) {
+    database = `error: ${e?.message || e}`;
+  }
+  res.json({ ok: database === "ok", env, database });
+});
 
 // ── API routes (ทุกเส้นทางอยู่ใต้ /api) ─────────────────────────
 export const app = new App()
+  // เส้นทางที่ใช้ได้โดยไม่ต้องเข้าสู่ระบบ — นอกนั้นต้องมี session ที่ถูกต้องทั้งหมด
+  .public(
+    "GET /api/health",
+    "POST /api/auth/login",
+    "POST /api/auth/register",
+    "POST /api/auth/logout",
+    "GET /api/auth/departments",
+  )
   .use("/api/health", healthRouter)
   .use("/api/auth", authRouter)
   .use("/api/inventory", inventoryRouter)

@@ -21,8 +21,8 @@ async function countReq(build: (q: any) => any): Promise<number> {
 
 badgesRouter.get("/", async (req, res) => {
   try {
-    const { username = "", role = "", since = "", stock = "" } = req.query as any;
-    if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+    const { since = "", stock = "" } = req.query as any;
+    const { username, role } = req.user;
     const canManager = role === "Admin" || role === "Manager";
     const isStaff = STAFF_ROLES.includes(role);
     const sinceOk = since && !isNaN(Date.parse(since));

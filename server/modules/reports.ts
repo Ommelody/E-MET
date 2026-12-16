@@ -3,7 +3,8 @@ import { db } from "../supabase";
 import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
 import { bkkStartISO, bkkEndISO } from "../lib/bkkTime";
 
-export const reportsRouter = Router();
+// เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
+export const reportsRouter = Router().allow("Admin", "Manager", "Staff");
 
 // ── ดึงทั้งหมดแบบแบ่งหน้า (กัน limit 1000 ของ supabase) ──────────
 async function fetchAll(table: string, select: string, applyFilters?: (q: any) => any) {

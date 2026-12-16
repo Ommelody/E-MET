@@ -1,7 +1,8 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
 
-export const purchasingRouter = Router();
+// เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
+export const purchasingRouter = Router().allow("Admin", "Manager", "Staff");
 
 /**
  * รายงานจุดสั่งซื้ออัตโนมัติ (Reorder Point)

@@ -2,7 +2,8 @@ import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
 
-export const movementRouter = Router();
+// เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
+export const movementRouter = Router().allow("Admin", "Manager", "Staff");
 
 // ── ค้นหาพัสดุ (โดยชื่อ/รหัส) แล้วคืนประวัติการเคลื่อนไหว ─────────
 movementRouter.get("/", async (req, res) => {

@@ -30,6 +30,10 @@ const TABLES = [
   "transaction_logs",
   "id_counters",
   "app_settings",
+  "audit_logs",
+  "chat_conversations",
+  "chat_members",
+  "chat_messages",
 ];
 
 async function fetchAllRows(table) {

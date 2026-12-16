@@ -92,8 +92,7 @@ async function decorate(rows: any[], username: string) {
 
 // ── กล่องข้อความ (รายการห้อง + จำนวนยังไม่อ่าน) ─────────────
 chatRouter.get("/inbox", async (req, res) => {
-  const { username, role } = req.query;
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+  const { username, role } = req.user;
   const { data, error } = await db.rpc("chat_inbox", { p_username: username, p_staff: isStaff(role) });
   if (error) return setupError(res, error);
   res.json(await decorate(data ?? [], username));
@@ -101,8 +100,7 @@ chatRouter.get("/inbox", async (req, res) => {
 
 // ── จำนวนข้อความที่ยังไม่อ่านทั้งหมด (ใช้กับป้ายตัวเลขบนไอคอนแชท) ──
 chatRouter.get("/unread", async (req, res) => {
-  const { username, role } = req.query;
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
+  const { username, role } = req.user;
   const { data, error } = await db.rpc("chat_inbox", { p_username: username, p_staff: isStaff(role) });
   if (error) return res.json({ total: 0, _needsSetup: true });
   const total = (data ?? []).reduce((s: number, r: any) => s + Number(r.unread || 0), 0);
@@ -118,8 +116,6 @@ chatRouter.get("/users", async (_req, res) => {
 
 // ── ห้องสนทนาใหญ่ (ทุกคนในระบบ) ──────────────────────────────
 chatRouter.post("/group", async (req, res) => {
-  const { username } = req.body ?? {};
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
   let { data: conv, error } = await db.from("chat_conversations").select("id").eq("kind", "group").limit(1).maybeSingle();
   if (error) return setupError(res, error);
   if (!conv) {
@@ -135,8 +131,9 @@ chatRouter.post("/group", async (req, res) => {
 
 // ── เปิด (หรือสร้าง) แชทตัวต่อตัว ─────────────────────────────
 chatRouter.post("/direct", async (req, res) => {
-  const { username, other } = req.body ?? {};
-  if (!username || !other) return res.status(400).json({ error: "ข้อมูลไม่ครบ" });
+  const { username } = req.user;
+  const { other } = req.body ?? {};
+  if (!other) return res.status(400).json({ error: "ข้อมูลไม่ครบ" });
   if (username === other) return res.status(400).json({ error: "ไม่สามารถสนทนากับตัวเองได้" });
   const { data: target } = await db.from("users").select("username").eq("username", other).maybeSingle();
   if (!target) return res.status(404).json({ error: "ไม่พบผู้ใช้ปลายทาง" });
@@ -158,9 +155,8 @@ chatRouter.post("/direct", async (req, res) => {
 
 // ── เปิด (หรือสร้าง) ห้องสนทนาของใบเบิก ──────────────────────
 chatRouter.post("/requisition/:id", async (req, res) => {
-  const { username, role } = req.body ?? {};
+  const { username, role } = req.user;
   const reqId = req.params.id;
-  if (!username) return res.status(400).json({ error: "ไม่พบผู้ใช้งาน" });
   const { data: rq } = await db.from("requisitions").select("id,requested_by").eq("id", reqId).maybeSingle();
   if (!rq) return res.status(404).json({ error: "ไม่พบใบเบิก" });
   if (!isStaff(role) && rq.requested_by !== username) return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าห้องสนทนานี้" });
@@ -180,7 +176,7 @@ chatRouter.post("/requisition/:id", async (req, res) => {
 
 // ── ข้อมูลห้อง (หัวห้องแชท) ───────────────────────────────────
 chatRouter.get("/conversations/:id", async (req, res) => {
-  const { username, role } = req.query;
+  const { username, role } = req.user;
   const conv = await getAccessibleConversation(req.params.id, username, role);
   if (!conv) return res.status(404).json({ error: "ไม่พบห้องสนทนา หรือไม่มีสิทธิ์เข้าถึง" });
   const [row] = await decorate([conv], username);
@@ -189,7 +185,8 @@ chatRouter.get("/conversations/:id", async (req, res) => {
 
 // ── ข้อความในห้อง (ส่ง after=<id> เพื่อดึงเฉพาะข้อความใหม่) + ทำเครื่องหมายว่าอ่านแล้ว ──
 chatRouter.get("/conversations/:id/messages", async (req, res) => {
-  const { username, role, after } = req.query;
+  const { username, role } = req.user;
+  const { after } = req.query;
   const conv = await getAccessibleConversation(req.params.id, username, role);
   if (!conv) return res.status(404).json({ error: "ไม่พบห้องสนทนา หรือไม่มีสิทธิ์เข้าถึง" });
 
@@ -213,7 +210,7 @@ chatRouter.get("/conversations/:id/messages", async (req, res) => {
 
 // ── ส่งข้อความ ────────────────────────────────────────────────
 chatRouter.post("/conversations/:id/messages", async (req, res) => {
-  const { username, role, name } = req.body ?? {};
+  const { username, role, name } = req.user;
   const body = String(req.body?.body ?? "").trim();
   if (!body) return res.status(400).json({ error: "กรุณาพิมพ์ข้อความ" });
   if (body.length > MAX_BODY) return res.status(400).json({ error: `ข้อความยาวเกิน ${MAX_BODY} ตัวอักษร` });

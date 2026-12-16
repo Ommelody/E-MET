@@ -1,5 +1,6 @@
 import { db } from "../supabase";
 import { background } from "./background";
+import { currentUser, currentIp } from "./session";
 
 /**
  * บันทึก Audit Log — เรียกจาก route ต่าง ๆ เมื่อมีการกระทำสำคัญ
@@ -15,6 +16,10 @@ export function logAudit(entry: {
   detail?: string;
   ip?: string;
 }) {
+  // ผู้กระทำ = ผู้ใช้ที่เข้าสู่ระบบจริงของ request นี้ (ไม่เชื่อค่าที่หน้าเว็บส่งมา)
+  const me = currentUser();
+  if (me) entry = { ...entry, actor: me.username, actorName: me.name, actorRole: me.role };
+  if (!entry.ip) entry = { ...entry, ip: currentIp() };
   // ส่งเข้า waitUntil เพื่อให้บันทึกเสร็จแม้ route จะไม่ได้ await
   return background(writeAudit(entry));
 }
