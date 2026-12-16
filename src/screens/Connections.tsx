@@ -93,7 +93,7 @@ function TestResult({ result }: { result: any }) {
       <div className="mb-1.5 font-semibold">
         {result.ok ? "เชื่อมต่อสำเร็จ" : "เชื่อมต่อได้ แต่บางตารางมีปัญหา"} · {result.ms} ms
       </div>
-      {result.sameAsProduction && <div className="mb-1.5 font-semibold text-rose-700">⚠ URL นี้เป็นโปรเจกต์เดียวกับ Production — ฐาน Demo ต้องแยกโปรเจกต์</div>}
+      {result.sameAsProduction && <div className="mb-1.5 font-semibold text-rose-700">⚠ URL นี้เป็นโปรเจกต์เดียวกับ Production — ตั้งฐาน Production (แท็บ Production) เป็นโปรเจกต์ใหม่และบันทึกก่อน แล้วจึงเปิดโหมด Demo</div>}
       <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-4">
         {result.tables?.map((t: any) => (
           <div key={t.table} className="flex items-center gap-1" title={t.error}>
@@ -411,7 +411,7 @@ export default function Connections({ user }: { user: User }) {
             </div>
             <div className="mt-4">
               <Button size="sm" variant="outline" disabled={testing === "sb:demo"}
-                onClick={() => run("sb:demo", () => connectionsApi.testSupabase({ env: "demo", url: form.demo.supabaseUrl || undefined, serviceKey: form.demo.serviceKey || undefined }))}>
+                onClick={() => run("sb:demo", () => connectionsApi.testSupabase({ env: "demo", url: form.demo.supabaseUrl || undefined, serviceKey: form.demo.serviceKey || undefined, productionUrl: form.production.supabaseUrl || undefined }))}>
                 <RefreshCw className={`h-3.5 w-3.5 ${testing === "sb:demo" ? "animate-spin" : ""}`} />ทดสอบการเชื่อมต่อ
               </Button>
               <TestResult result={results["sb:demo"]} />

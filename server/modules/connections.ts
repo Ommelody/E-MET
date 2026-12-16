@@ -152,7 +152,11 @@ connectionsRouter.post("/test-supabase", async (req, res) => {
     }),
   );
   const ok = tables.every((t) => t.ok);
-  res.json({ ok, ms: Date.now() - started, url, tables, sameAsProduction: env === "demo" && sameProject(url, productionTarget(await getConnections()).url) });
+  res.json({ ok, ms: Date.now() - started, url, tables, sameAsProduction:
+      env === "demo" &&
+      // เทียบกับ URL Production ที่กรอกไว้ในหน้า (ยังไม่บันทึก) ถ้ามี ไม่เช่นนั้นใช้ค่าที่ใช้อยู่
+      sameProject(url, String(req.body?.productionUrl || "").trim() || productionTarget(await getConnections()).url),
+  });
 });
 
 // POST /test-storage — ตรวจบัคเก็ตที่เก็บไฟล์ { env, mode, supabaseUrl?, serviceKey?, docsBucket, imagesBucket }

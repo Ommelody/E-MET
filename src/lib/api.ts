@@ -140,7 +140,7 @@ export const settingsApi = {
 export const connectionsApi = {
   get: () => request<{ connections: any; runtime: any }>("/connections"),
   save: (value: any) => request<{ success: boolean; connections: any; runtime: any }>("/connections", { method: "PUT", body: JSON.stringify({ value }) }),
-  testSupabase: (body: { env: DbEnv; url?: string; serviceKey?: string }) =>
+  testSupabase: (body: { env: DbEnv; url?: string; serviceKey?: string; productionUrl?: string }) =>
     request<{ ok: boolean; ms: number; url: string; tables: { table: string; ok: boolean; count: number | null; error?: string }[]; sameAsProduction: boolean }>(
       "/connections/test-supabase", { method: "POST", body: JSON.stringify(body) }),
   testStorage: (body: any) =>
