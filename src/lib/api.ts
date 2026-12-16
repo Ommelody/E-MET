@@ -50,6 +50,8 @@ export const authApi = {
   register: (payload: RegisterPayload) =>
     request<{ success: boolean; pending?: boolean }>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   me: () => request<User>("/auth/me"),
+  switchEnv: (env: DbEnv, password?: string) =>
+    request<User>("/auth/switch-env", { method: "POST", body: JSON.stringify({ env, password }) }),
   logout: () => request<{ success: boolean }>("/auth/logout", { method: "POST" }),
   updateProfile: (payload: Partial<User> & { password?: string }) =>
     request<{ success: boolean }>("/auth/profile", { method: "PUT", body: JSON.stringify(payload) }),

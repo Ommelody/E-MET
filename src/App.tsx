@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical,
+  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -24,8 +24,8 @@ import Connections from "./screens/Connections";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
-import { authApi, chatApi, badgesApi, type MenuBadges } from "./lib/api";
-import { ToastProvider, AppLogo } from "./ui";
+import { authApi, chatApi, badgesApi, setDbEnv, type MenuBadges, type DbEnv } from "./lib/api";
+import { ToastProvider, AppLogo, Modal, Button, inputClass } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
 import type { User } from "./types";
 
@@ -94,6 +94,12 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // Admin สลับโหมด Demo / Production (แสดงเมื่อเปิดโหมด Demo ไว้)
+  const [envOptions, setEnvOptions] = useState<{ id: DbEnv; label: string }[]>([]);
+  const [switchTo, setSwitchTo] = useState<DbEnv | null>(null);
+  const [switchPw, setSwitchPw] = useState("");
+  const [switchErr, setSwitchErr] = useState("");
+  const [switching, setSwitching] = useState(false);
   const { prefs, setTheme, setFont } = useTheme();
   const [chatUnread, setChatUnread] = useState(0);
   const [chatTarget, setChatTarget] = useState<ChatTarget>(null);
@@ -127,6 +133,38 @@ export default function App() {
     window.addEventListener("emet:unauthorized", onUnauthorized);
     return () => window.removeEventListener("emet:unauthorized", onUnauthorized);
   }, []);
+
+  useEffect(() => {
+    if (user?.role !== "Admin") return setEnvOptions([]);
+    authApi.environments().then((r) => setEnvOptions(r.environments)).catch(() => setEnvOptions([]));
+  }, [user?.username, user?.role, user?.env]);
+
+  const doSwitch = async (target: DbEnv, password?: string) => {
+    setSwitching(true);
+    setSwitchErr("");
+    try {
+      const u = await authApi.switchEnv(target, password);
+      setDbEnv(target);
+      setAndStore(u);
+      setSwitchTo(null);
+      setSwitchPw("");
+      // โหลดหน้าใหม่ให้ทุกหน้าดึงข้อมูลจากฐานใหม่
+      window.location.assign(pathOf(DEFAULT_TAB));
+    } catch (e: any) {
+      setSwitchErr(e.message);
+      setSwitchTo(target);
+    } finally {
+      setSwitching(false);
+    }
+  };
+  const startSwitch = (target: DbEnv) => {
+    setProfileOpen(false);
+    setSwitchErr("");
+    setSwitchPw("");
+    // ไป Demo สลับได้ทันที / ไป Production ต้องยืนยันรหัสผ่าน
+    if (target === "demo") doSwitch("demo");
+    else setSwitchTo("production");
+  };
 
   // เปิดแอปแล้วตรวจ session กับเซิร์ฟเวอร์ + อัปเดตชื่อ/แผนก/สิทธิ์ล่าสุด
   useEffect(() => {
@@ -403,6 +441,24 @@ export default function App() {
                         className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-brand-50 hover:text-brand-800">
                         <UserRound className="h-[18px] w-[18px] shrink-0" />ดูโปรไฟล์
                       </button>
+                      {envOptions.length > 1 && (() => {
+                        const target: DbEnv = user.env === "demo" ? "production" : "demo";
+                        const label = target === "demo" ? "โหมด Demo" : "โหมด Production";
+                        return (
+                          <>
+                            <div className="mx-2 my-1 border-t border-slate-100" />
+                            <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold text-slate-400">
+                              ตอนนี้: {user.env === "demo" ? "โหมด Demo" : "โหมด Production"}
+                            </div>
+                            <button role="menuitem" disabled={switching} onClick={() => startSwitch(target)}
+                              className={`flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium transition ${target === "demo" ? "text-amber-700 hover:bg-amber-50" : "text-slate-700 hover:bg-brand-50 hover:text-brand-800"}`}>
+                              {target === "demo" ? <FlaskConical className="h-[18px] w-[18px] shrink-0" /> : <Database className="h-[18px] w-[18px] shrink-0" />}
+                              <span className="min-w-0 flex-1 truncate">สลับไป {label}</span>
+                              <Repeat className="h-4 w-4 shrink-0 opacity-60" />
+                            </button>
+                          </>
+                        );
+                      })()}
                       <div className="mx-2 my-1 border-t border-slate-100" />
                       <button role="menuitem" onClick={() => { setProfileOpen(false); logout(); }}
                         className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700">
@@ -424,6 +480,22 @@ export default function App() {
             <main className="mx-auto w-full max-w-7xl px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:pb-8">{render()}</main>
           </div>
         </div>
+
+        <Modal open={!!switchTo} onClose={() => !switching && setSwitchTo(null)} title={switchTo === "production" ? "สลับไปโหมด Production" : "สลับไปโหมด Demo"} width="max-w-sm">
+          <form onSubmit={(e) => { e.preventDefault(); if (switchTo) doSwitch(switchTo, switchPw || undefined); }} className="flex flex-col gap-3">
+            {switchTo === "production" && (
+              <>
+                <p className="m-0 text-sm text-slate-600">ยืนยันรหัสผ่านของบัญชี <b>{user.username}</b> ในฐาน Production</p>
+                <input type="password" autoFocus autoComplete="current-password" className={inputClass} value={switchPw} onChange={(e) => setSwitchPw(e.target.value)} placeholder="รหัสผ่าน Production" required />
+              </>
+            )}
+            {switchErr && <p className="m-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{switchErr}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setSwitchTo(null)} disabled={switching}>ยกเลิก</Button>
+              <Button type="submit" disabled={switching}>{switching ? "กำลังสลับ…" : "สลับโหมด"}</Button>
+            </div>
+          </form>
+        </Modal>
 
         {/* Bottom nav (mobile) */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-slate-200 bg-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>

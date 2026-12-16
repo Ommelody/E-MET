@@ -4,7 +4,8 @@ import { hashPassword, verifyPassword, needsUpgrade } from "../lib/password.js";
 import { logAudit } from "../lib/audit.js";
 import { background } from "../lib/background.js";
 import { signSession, sessionCookie, clearSessionCookie, forgetUser } from "../lib/session";
-import { demoInfo, getConnections, DEFAULT_CONNECTIONS } from "../lib/connections";
+import { demoInfo, getConnections, prepareEnv, DEFAULT_CONNECTIONS } from "../lib/connections";
+import { runInEnv, parseEnv } from "../lib/dbEnv";
 import type { Req, Res } from "../lib/router";
 
 /**
@@ -107,6 +108,37 @@ authRouter.post("/login", async (req, res) => {
 authRouter.post("/logout", async (req, res) => {
   res.setHeader("Set-Cookie", clearSessionCookie(req.secure));
   res.json({ success: true });
+});
+
+// ── Admin สลับโหมด Demo / Production โดยไม่ต้องออกจากระบบ ─────────
+// ฐาน Demo / Production มีบัญชีแยกกัน: ต้องมีบัญชีชื่อเดียวกันที่ใช้งานอยู่ในฐานปลายทาง
+// สลับเข้า Production ต้องยืนยันรหัสผ่านของบัญชีใน Production (เพราะรหัสบัญชี Demo มักเปิดเผยให้ทดลองใช้)
+authRouter.post("/switch-env", async (req, res) => {
+  if (req.user.role !== "Admin") return res.status(403).json({ error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น" });
+  const target = parseEnv(req.body?.env);
+  if (target === req.env) return res.status(400).json({ error: "อยู่ในโหมดนี้อยู่แล้ว" });
+  if (target === "demo" && !(await demoInfo()).available) return res.status(400).json({ error: "ยังไม่ได้เปิดใช้งานโหมด Demo" });
+  await prepareEnv(target);
+
+  const label = target === "demo" ? "Demo" : "Production";
+  const { data: u, error } = await runInEnv(target, () =>
+    db.from("users").select("username,password,name,department,role,status").eq("username", req.user.username).maybeSingle(),
+  );
+  if (error) return res.status(500).json({ error: error.message });
+  if (!u || u.status !== "active")
+    return res.status(400).json({ error: `ไม่พบบัญชี "${req.user.username}" ที่ใช้งานได้ในฐาน ${label} — ออกจากระบบแล้วเข้าสู่ระบบโหมด ${label} ด้วยบัญชีของฐานนั้น` });
+  if (target === "production") {
+    const password = String(req.body?.password ?? "");
+    if (!password) return res.status(400).json({ error: "กรุณากรอกรหัสผ่านบัญชี Production", needPassword: true });
+    if (!(await verifyPassword(password, u.password))) return res.status(403).json({ error: "รหัสผ่านบัญชี Production ไม่ถูกต้อง", needPassword: true });
+  }
+
+  await runInEnv(target, () =>
+    logAudit({ actor: u.username, actorName: u.name, actorRole: u.role, action: "LOGIN", detail: `สลับจากโหมด ${req.env === "demo" ? "Demo" : "Production"} มาโหมด ${label}`, ip: req.ip }),
+  );
+  forgetUser(u.username);
+  res.setHeader("Set-Cookie", sessionCookie(await signSession(u.username, target), req.secure));
+  res.json({ username: u.username, name: u.name, department: u.department, role: u.role, env: target });
 });
 
 // ── ข้อมูลผู้ใช้ปัจจุบันจาก session (หน้าเว็บใช้ตรวจตอนเปิดแอป) ─────
