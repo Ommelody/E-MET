@@ -254,6 +254,7 @@ function ManualSettings() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [inputKey, setInputKey] = useState(0);
 
   const load = () => manualApi.get().then(setInfo).catch((e) => toast.push({ type: "error", msg: e.message }));
   // eslint-disable-next-line
@@ -272,7 +273,7 @@ function ManualSettings() {
     try {
       await manualApi.upload(file, setProgress);
       toast.push({ type: "success", msg: "เปลี่ยนไฟล์คู่มือแล้ว ผู้ใช้จะเห็นไฟล์ใหม่ทันที" });
-      setFile(null);
+      setFile(null); setInputKey((k) => k + 1);
       await load();
     } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
     finally { setBusy(false); setProgress(null); }
@@ -307,7 +308,7 @@ function ManualSettings() {
 
       <div className="mt-5 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
         <Field label={`อัปโหลดไฟล์ใหม่ (PDF ไม่เกิน ${MAX_MANUAL_MB} MB)`}>
-          <input type="file" accept="application/pdf,.pdf" disabled={busy} className={inputClass + " cursor-pointer py-1.5"}
+          <input key={inputKey} type="file" accept="application/pdf,.pdf" disabled={busy} className={inputClass + " cursor-pointer py-1.5"}
             onChange={(e) => { pick(e.target.files?.[0] || null); if (e.target.files?.[0] && e.target.files[0].size > MAX_MANUAL_MB * 1024 * 1024) e.target.value = ""; }} />
         </Field>
         <Button onClick={upload} disabled={!file || busy}>
