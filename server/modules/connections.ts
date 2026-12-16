@@ -5,9 +5,11 @@
 import { Router, type Req, type Res } from "../lib/router";
 import { readOptional, envStatus, config, DEFAULT_DEMO_SUPABASE_URL } from "../config";
 import { DEFAULT_BUCKETS } from "../lib/storage";
+import { forgetUser } from "../lib/session";
 import { clientFor } from "../supabase";
 import { logAudit } from "../lib/audit";
 import {
+  productionTarget, sameProject,
   getConnections, saveConnections, mergeConnections, maskedConnections, demoInfo, maskSecret,
   type Connections, type ExternalConn,
 } from "../lib/connections";
@@ -23,29 +25,26 @@ function productionOnly(req: Req, res: Res) {
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const TABLES = ["users", "departments", "inventory", "requisitions", "requisition_items", "transaction_logs", "app_settings", "audit_logs"];
-const sameHost = (a?: string, b?: string) => {
-  try {
-    return !!a && !!b && new URL(a).host === new URL(b).host;
-  } catch {
-    return false;
-  }
-};
 
 /** สถานะที่ระบบใช้อยู่จริงตอนนี้ (อ่านจาก Cloudflare Secrets / ตัวแปรแวดล้อม) */
 async function runtimeStatus() {
   const env = envStatus();
-  let productionUrl = "";
+  let cloudflareUrl = "";
   try {
-    productionUrl = config.supabaseUrl;
+    cloudflareUrl = config.supabaseUrl;
   } catch {
     /* ยังไม่ได้ตั้งค่า */
   }
   const demo = await demoInfo();
+  const prod = productionTarget(await getConnections());
   return {
     production: {
-      supabaseUrl: productionUrl,
+      supabaseUrl: prod.url,
+      source: prod.source,
+      serviceKey: maskSecret(prod.key),
+      cloudflareUrl,
       urlSource: env.SUPABASE_URL,
-      serviceKey: maskSecret(readOptional("SUPABASE_SERVICE_KEY") ?? ""),
+      cloudflareKey: maskSecret(readOptional("SUPABASE_SERVICE_KEY") ?? ""),
       sessionSecret: !!readOptional("SESSION_SECRET"),
     },
     demo: {
@@ -73,13 +72,33 @@ connectionsRouter.put("/", async (req, res) => {
 
   if (next.demo.supabaseUrl && !/^https?:\/\/[^\s/]+/.test(next.demo.supabaseUrl))
     return res.status(400).json({ error: "Supabase URL ของ Demo ต้องขึ้นต้นด้วย https://" });
+  // ── ฐาน Production ──
+  const p = next.production;
+  if (p.supabaseUrl && !/^https?:\/\/[^\s/]+/.test(p.supabaseUrl))
+    return res.status(400).json({ error: "Supabase URL ของ Production ต้องขึ้นต้นด้วย https://" });
+  if (!!p.supabaseUrl !== !!p.serviceKey)
+    return res.status(400).json({ error: "ฐาน Production: กรอก Supabase URL และ Service Role Key ให้ครบทั้งคู่ (หรือเว้นว่างทั้งคู่เพื่อใช้ค่าใน Cloudflare)" });
+  const prodChanged = JSON.stringify(p) !== JSON.stringify(before.production);
+  if (prodChanged && p.supabaseUrl) {
+    // ทดสอบฐานใหม่ก่อนบันทึก: ต้องมีตาราง users และมีบัญชี Admin ที่ใช้งานได้ ไม่เช่นนั้นจะไม่มีใครเข้าระบบมาแก้ได้
+    const { data, error } = await clientFor(p.supabaseUrl, p.serviceKey)
+      .from("users").select("username").eq("role", "Admin").eq("status", "active").limit(1);
+    if (error)
+      return res.status(400).json({ error: "เชื่อมต่อฐาน Production ใหม่ไม่สำเร็จ (ยังไม่ได้บันทึก): " + (error.message || error.code) + " — รัน 01-schema.sql และ 02-initial-data.sql ในฐานใหม่ก่อน" });
+    if (!data?.length)
+      return res.status(400).json({ error: "ฐาน Production ใหม่ยังไม่มีบัญชี Admin ที่ใช้งานได้ (ยังไม่ได้บันทึก) — รัน 02-initial-data.sql ก่อน" });
+  }
+  const prodUrl = productionTarget(next).url;
+
+  // ── ฐาน Demo ──
   const envOverride = !!readOptional("DEMO_SUPABASE_SERVICE_KEY");
-  if (next.demo.enabled && !next.demo.serviceKey && !envOverride)
-    return res.status(400).json({ error: "เปิดโหมด Demo ต้องกรอก Service Role Key ของฐาน Demo" });
   const demoUrl = next.demo.supabaseUrl || DEFAULT_DEMO_SUPABASE_URL;
-  if (next.demo.enabled && !envOverride && sameHost(demoUrl, config.supabaseUrl))
+  const demoKeyFromCloudflare = sameProject(demoUrl, config.supabaseUrl);
+  if (next.demo.enabled && !next.demo.serviceKey && !envOverride && !demoKeyFromCloudflare)
+    return res.status(400).json({ error: "เปิดโหมด Demo ต้องกรอก Service Role Key ของฐาน Demo" });
+  if (next.demo.enabled && !envOverride && sameProject(demoUrl, prodUrl))
     return res.status(400).json({
-      error: `ฐานข้อมูล Demo (${demoUrl}) ยังเป็นโปรเจกต์เดียวกับ Production — ย้าย Production ไปโปรเจกต์ใหม่ก่อน (แท็บ Cloudflare) แล้วจึงเปิดโหมด Demo`,
+      error: `ฐานข้อมูล Demo (${demoUrl}) เป็นโปรเจกต์เดียวกับ Production — ตั้งฐาน Production เป็นโปรเจกต์ใหม่ก่อน แล้วจึงเปิดโหมด Demo`,
     });
   for (const env of ["production", "demo"] as DbEnv[]) {
     const st = next.storage[env];
@@ -92,7 +111,8 @@ connectionsRouter.put("/", async (req, res) => {
   }
 
   await saveConnections(next);
-  const changed = (["productionLabel", "defaultEnv", "demo", "cloudflare", "external", "storage"] as (keyof Connections)[]).filter(
+  if (prodChanged) forgetUser(); // ผู้ใช้ทุกคนอ่านจากฐานใหม่ทันที
+  const changed = (["productionLabel", "production", "defaultEnv", "demo", "cloudflare", "external", "storage"] as (keyof Connections)[]).filter(
     (k) => JSON.stringify(before[k]) !== JSON.stringify(next[k]),
   );
   logAudit({
@@ -110,13 +130,14 @@ connectionsRouter.post("/test-supabase", async (req, res) => {
   let key = String(req.body?.serviceKey ?? "").trim();
   if (!url || !key) {
     if (env === "production") {
-      url ||= config.supabaseUrl;
-      key ||= config.supabaseServiceKey;
+      const prod = productionTarget(await getConnections(true));
+      url ||= prod.url;
+      key ||= prod.key;
     } else {
       const saved = await getConnections(true);
       const d = await demoInfo();
       url ||= saved.demo.supabaseUrl || d.url || DEFAULT_DEMO_SUPABASE_URL;
-      key ||= saved.demo.serviceKey || d.key || "";
+      key ||= saved.demo.serviceKey || d.key || (sameProject(url, config.supabaseUrl) ? config.supabaseServiceKey : "");
     }
   }
   if (!url || !key) return res.status(400).json({ error: "ยังไม่มี URL หรือ Service Role Key ให้ทดสอบ" });
@@ -131,7 +152,7 @@ connectionsRouter.post("/test-supabase", async (req, res) => {
     }),
   );
   const ok = tables.every((t) => t.ok);
-  res.json({ ok, ms: Date.now() - started, url, tables, sameAsProduction: env === "demo" && sameHost(url, config.supabaseUrl) });
+  res.json({ ok, ms: Date.now() - started, url, tables, sameAsProduction: env === "demo" && sameProject(url, productionTarget(await getConnections()).url) });
 });
 
 // POST /test-storage — ตรวจบัคเก็ตที่เก็บไฟล์ { env, mode, supabaseUrl?, serviceKey?, docsBucket, imagesBucket }
@@ -146,8 +167,9 @@ connectionsRouter.post("/test-storage", async (req, res) => {
     url = String(b.supabaseUrl || saved.supabaseUrl || "").trim().replace(/\/+$/, "");
     key = String(b.serviceKey || saved.serviceKey || "").trim();
   } else if (env === "production") {
-    url = config.supabaseUrl;
-    key = config.supabaseServiceKey;
+    const prod = productionTarget(await getConnections(true));
+    url = prod.url;
+    key = prod.key;
   } else {
     const d = await demoInfo();
     const c = await getConnections(true);
