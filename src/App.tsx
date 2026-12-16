@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown,
+  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -20,6 +20,7 @@ import StockCount from "./screens/StockCount";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import SystemSettings from "./screens/Settings";
+import Connections from "./screens/Connections";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
 import Chat, { type ChatTarget } from "./screens/Chat";
@@ -32,9 +33,9 @@ const STORAGE_KEY = "thamc_user";
 const ROLE_LABEL: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
-type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "profile" | "chat";
+type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
 
-interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
+interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; /** ซ่อนเมื่อเข้าสู่ระบบโหมด Demo */ prodOnly?: boolean; }
 
 const NAV: NavItem[] = [
   { id: "announcements", label: "ประกาศข่าวสาร", icon: Megaphone, group: "ภาพรวม" },
@@ -53,6 +54,7 @@ const NAV: NavItem[] = [
   { id: "audit", label: "บันทึกการใช้งาน", icon: ScrollText, roles: ["Admin"], group: "ตั้งค่าระบบ" },
   { id: "admin", label: "ผู้ดูแลระบบ", icon: Shield, roles: ["Admin"], group: "ตั้งค่าระบบ" },
   { id: "settings", label: "ตั้งค่าระบบ", icon: SettingsIcon, roles: ["Admin"], group: "ตั้งค่าระบบ" },
+  { id: "connections", label: "การเชื่อมต่อระบบ", icon: Plug, roles: ["Admin"], group: "ตั้งค่าระบบ", prodOnly: true },
 ];
 
 const ALL_TABS: TabId[] = [...NAV.map((n) => n.id), "profile"];
@@ -67,6 +69,7 @@ const pathOf = (t: TabId) => `/${t}`;
 
 const canAccess = (t: TabId, user: User | null) => {
   const n = NAV.find((x) => x.id === t);
+  if (n?.prodOnly && user?.env === "demo") return false;
   return !n || !n.roles || (!!user && n.roles.includes(user.role));
 };
 
@@ -129,12 +132,12 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     authApi.me().then((u) => {
-      if (u && (u.role !== user.role || u.name !== user.name || u.department !== user.department)) setAndStore({ ...user, ...u });
+      if (u && (u.role !== user.role || u.name !== user.name || u.department !== user.department || (u.env ?? "production") !== (user.env ?? "production"))) setAndStore({ ...user, ...u });
     }).catch(() => {});
   }, [user?.username]);
 
   const visibleNav = useMemo(
-    () => NAV.filter((n) => !n.roles || (user && n.roles.includes(user.role))),
+    () => NAV.filter((n) => canAccess(n.id, user)),
     [user]
   );
 
@@ -335,6 +338,7 @@ export default function App() {
       case "audit": return <Audit user={user} />;
       case "admin": return <Admin user={user} />;
       case "settings": return <SystemSettings user={user} />;
+      case "connections": return <Connections user={user} />;
       case "profile": return <Profile user={user} onUpdate={setAndStore} />;
       default: return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
     }
@@ -410,6 +414,12 @@ export default function App() {
               )}
             </div>
           </header>
+          {user.env === "demo" && (
+            <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-center text-[12.5px] font-medium text-amber-800">
+              <FlaskConical className="h-4 w-4 shrink-0" />
+              <span>โหมด Demo · ข้อมูลตัวอย่าง ไม่ใช่ข้อมูลจริง</span>
+            </div>
+          )}
           <div id="app-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <main className="mx-auto w-full max-w-7xl px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:pb-8">{render()}</main>
           </div>

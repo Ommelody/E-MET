@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { Eye, EyeOff, X, Database } from "lucide-react";
 import { AppLogo } from "../ui";
-import { authApi } from "../lib/api";
+import { authApi, getDbEnv, setDbEnv, type DbEnv } from "../lib/api";
 import type { User } from "../types";
 
 export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
@@ -11,6 +11,9 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [departments, setDepartments] = useState<string[]>([]);
+  // โหมดฐานข้อมูล (แสดงตัวเลือกเมื่อผู้ดูแลระบบเปิดโหมด Demo ไว้)
+  const [envs, setEnvs] = useState<{ id: DbEnv; label: string }[]>([]);
+  const [env, setEnv] = useState<DbEnv>(getDbEnv);
 
   // login fields
   const [username, setUsername] = useState("");
@@ -22,8 +25,30 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [regDepartment, setRegDepartment] = useState("");
 
   useEffect(() => {
-    authApi.departments().then(setDepartments).catch(() => setDepartments([]));
+    authApi
+      .environments()
+      .then((r) => {
+        setEnvs(r.environments);
+        // โหมดที่เคยเลือกไว้ถูกปิดไปแล้ว → กลับไป production
+        if (!r.environments.some((e) => e.id === getDbEnv())) {
+          setDbEnv("production");
+          setEnv("production");
+        }
+      })
+      .catch(() => setEnvs([]));
   }, []);
+
+  useEffect(() => {
+    authApi.departments().then(setDepartments).catch(() => setDepartments([]));
+  }, [env]);
+
+  const pickEnv = (v: DbEnv) => {
+    setDbEnv(v);
+    setEnv(v);
+    setError("");
+    setNotice("");
+  };
+  const isDemo = env === "demo";
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,6 +140,25 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <p className="m-0 mt-0.5 mb-5 text-[13px] text-slate-500">ระบบเบิกจ่ายพัสดุ</p>
 
             <form onSubmit={handleLogin} className="flex flex-col gap-3.5">
+              {envs.length > 1 && (
+                <div>
+                  <label className={labelClass} htmlFor="login-env">ฐานข้อมูล</label>
+                  <div className="relative flex items-center">
+                    <Database className={`pointer-events-none absolute left-3 h-4 w-4 ${isDemo ? "text-amber-600" : "text-slate-400"}`} />
+                    <select
+                      id="login-env"
+                      className={fieldClass + " pl-9 " + (isDemo ? "border-amber-300 bg-amber-50 text-amber-900" : "")}
+                      value={env}
+                      onChange={(e) => pickEnv(e.target.value as DbEnv)}
+                    >
+                      {envs.map((e) => (
+                        <option key={e.id} value={e.id}>{e.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {isDemo && <p className="m-0 mt-1 text-[12px] text-amber-700">ทดลองใช้งานกับข้อมูลตัวอย่าง ไม่กระทบข้อมูลจริง</p>}
+                </div>
+              )}
               <div>
                 <label className={labelClass} htmlFor="login-username">ชื่อผู้ใช้</label>
                 <input

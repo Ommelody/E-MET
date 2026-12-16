@@ -9,6 +9,8 @@
 import { Buffer } from "node:buffer";
 import { runWithContext, type BackgroundContext } from "./background";
 import { authenticate, runAsUser, signSession, sessionCookie, type SessionUser, type Role } from "./session";
+import { runInEnv, parseEnv, ENV_HEADER, type DbEnv } from "./dbEnv";
+import { prepareEnv } from "./connections";
 
 export interface Req {
   method: string;
@@ -22,6 +24,8 @@ export interface Req {
   user: SessionUser;
   /** true ถ้าเรียกผ่าน https (ใช้ตั้ง cookie แบบ Secure) */
   secure: boolean;
+  /** โหมดฐานข้อมูลของ request นี้ (production / demo) */
+  env: DbEnv;
 }
 
 /** ตรวจสิทธิ์ตามบทบาท — ไม่ผ่านจะตอบ 403 แล้วคืน false */
@@ -159,12 +163,21 @@ export class App {
         // ── ยืนยันตัวตนจาก cookie (ทุกเส้นทาง ยกเว้นที่ประกาศเป็นสาธารณะ) ──
         let user: SessionUser | null = null;
         let renew = false;
-        if (!isPublic) {
+        // เส้นทางสาธารณะ: โหมดจาก header ของหน้าล็อกอิน / เส้นทางอื่น: โหมดจาก session ที่ลงลายมือชื่อไว้เท่านั้น
+        let env: DbEnv = parseEnv(request.headers.get(ENV_HEADER));
+        if (isPublic) {
+          try {
+            await prepareEnv(env);
+          } catch (e: any) {
+            console.error(`[api] env ${method} ${path}:`, e);
+          }
+        } else {
           try {
             const auth = await authenticate(request.headers);
             if (!auth.ok) return Response.json({ error: auth.error, auth: false }, { status: auth.status });
             user = auth.user;
             renew = auth.renew;
+            env = auth.env;
           } catch (e: any) {
             console.error(`[api] auth ${method} ${path}:`, e);
             return Response.json({ error: "ตรวจสอบการเข้าสู่ระบบไม่สำเร็จ: " + (e?.message || e) }, { status: 500 });
@@ -185,10 +198,11 @@ export class App {
           body: await readBody(request),
           user: user as SessionUser,
           secure,
+          env,
         };
         const res = new Res();
         try {
-          await runWithContext(ctx, () => runAsUser(user, ip, () => route.handler(req, res)));
+          await runInEnv(env, () => runWithContext(ctx, () => runAsUser(user, ip, () => route.handler(req, res))));
         } catch (e: any) {
           console.error(`[api] ${method} ${path}:`, e);
           if (!res.sent) res.status(500).json({ error: e?.message || "Internal Server Error" });
@@ -196,7 +210,7 @@ export class App {
         if (!res.sent) res.status(500).json({ error: "No response" });
         // ต่ออายุ session ให้ผู้ที่ใช้งานต่อเนื่อง
         if (renew && user && !res.headers.has("Set-Cookie")) {
-          res.headers.append("Set-Cookie", sessionCookie(await signSession(user.username), secure));
+          res.headers.append("Set-Cookie", sessionCookie(await signSession(user.username, env), secure));
         }
         return res.toResponse();
       }
