@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Settings, Hash, CalendarRange, ShoppingCart, Shield, Save, RotateCcw, Info, FileText } from "lucide-react";
-import { settingsApi } from "../lib/api";
+import { Settings, Hash, CalendarRange, ShoppingCart, Shield, Save, RotateCcw, Info, FileText, BookOpen, Upload, ExternalLink } from "lucide-react";
+import { settingsApi, manualApi, type ManualInfo } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
 
@@ -52,7 +52,7 @@ function patternText(c: DocCfg) {
 
 export default function SystemSettings({ user }: { user: User }) {
   const toast = useToast();
-  const [tab, setTab] = useState<"docs" | "fiscal" | "purchasing">("docs");
+  const [tab, setTab] = useState<"docs" | "fiscal" | "purchasing" | "manual">("docs");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<SettingsValue | null>(null);
@@ -107,6 +107,7 @@ export default function SystemSettings({ user }: { user: User }) {
         {tabBtn("docs", <Hash className="h-4 w-4" />, "เลขที่เอกสาร")}
         {tabBtn("fiscal", <CalendarRange className="h-4 w-4" />, "ปีงบประมาณ")}
         {tabBtn("purchasing", <ShoppingCart className="h-4 w-4" />, "จุดสั่งซื้อ")}
+        {tabBtn("manual", <BookOpen className="h-4 w-4" />, "คู่มือการใช้งาน")}
       </div>
 
       {tab === "docs" && (
@@ -227,6 +228,8 @@ export default function SystemSettings({ user }: { user: User }) {
         </Card>
       )}
 
+      {tab === "manual" && <ManualSettings />}
+
       <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-4 lg:bottom-6">
         {dirty && (
           <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-lg">
@@ -237,5 +240,88 @@ export default function SystemSettings({ user }: { user: User }) {
         )}
       </div>
     </div>
+  );
+}
+
+const MAX_MANUAL_MB = 10;
+const fmtSize = (b?: number) => (b ? (b / 1024 / 1024).toFixed(1) + " MB" : "");
+const fmtDate = (iso?: string) => iso ? new Date(iso).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "";
+
+/** แท็บ "คู่มือการใช้งาน" — เปลี่ยนไฟล์ PDF ที่ผู้ใช้เปิดจากเมนูโปรไฟล์ (บันทึกทันที แยกตามโหมด Demo / Production) */
+function ManualSettings() {
+  const toast = useToast();
+  const [info, setInfo] = useState<ManualInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+
+  const load = () => manualApi.get().then(setInfo).catch((e) => toast.push({ type: "error", msg: e.message }));
+  // eslint-disable-next-line
+  useEffect(() => { load(); }, []);
+
+  const pick = (f: File | null) => {
+    if (!f) return setFile(null);
+    if (f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf")) return toast.push({ type: "error", msg: "กรุณาเลือกไฟล์ PDF" });
+    if (f.size > MAX_MANUAL_MB * 1024 * 1024) return toast.push({ type: "error", msg: `ไฟล์ใหญ่เกิน ${MAX_MANUAL_MB} MB` });
+    setFile(f);
+  };
+
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true); setProgress(0);
+    try {
+      await manualApi.upload(file, setProgress);
+      toast.push({ type: "success", msg: "เปลี่ยนไฟล์คู่มือแล้ว ผู้ใช้จะเห็นไฟล์ใหม่ทันที" });
+      setFile(null);
+      await load();
+    } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
+    finally { setBusy(false); setProgress(null); }
+  };
+
+  const reset = async () => {
+    if (!window.confirm("กลับไปใช้คู่มือที่มากับระบบ? ไฟล์ที่อัปโหลดไว้จะถูกลบ")) return;
+    setBusy(true);
+    try { await manualApi.reset(); toast.push({ type: "success", msg: "กลับไปใช้คู่มือที่มากับระบบแล้ว" }); await load(); }
+    catch (e: any) { toast.push({ type: "error", msg: e.message }); }
+    finally { setBusy(false); }
+  };
+
+  if (!info) return <Spinner label="กำลังโหลด…" />;
+  return (
+    <Card className="p-5">
+      <p className="mb-4 mt-0 text-sm text-slate-600">ไฟล์ PDF ที่ผู้ใช้ทุกคนเปิดได้จากเมนูโปรไฟล์ → <b>คู่มือการใช้งาน</b></p>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600"><FileText className="h-5 w-5" /></div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-bold text-slate-800">{info.name}</div>
+          <div className="text-xs text-slate-500">
+            {info.isDefault ? "คู่มือที่มากับระบบ (ค่าเริ่มต้น)"
+              : `อัปโหลดโดย ${info.updatedBy || "-"} · ${fmtDate(info.updatedAt)}${info.size ? " · " + fmtSize(info.size) : ""}`}
+          </div>
+          {info.missing && <div className="text-xs text-amber-600">ไม่พบไฟล์ที่อัปโหลดไว้ใน Storage จึงแสดงคู่มือที่มากับระบบแทน</div>}
+        </div>
+        <a href={info.url} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-600 no-underline hover:bg-brand-50 hover:text-brand-800">
+          <ExternalLink className="h-4 w-4" />เปิดดู
+        </a>
+      </div>
+
+      <div className="mt-5 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+        <Field label={`อัปโหลดไฟล์ใหม่ (PDF ไม่เกิน ${MAX_MANUAL_MB} MB)`}>
+          <input type="file" accept="application/pdf,.pdf" disabled={busy} className={inputClass + " cursor-pointer py-1.5"}
+            onChange={(e) => { pick(e.target.files?.[0] || null); if (e.target.files?.[0] && e.target.files[0].size > MAX_MANUAL_MB * 1024 * 1024) e.target.value = ""; }} />
+        </Field>
+        <Button onClick={upload} disabled={!file || busy}>
+          <Upload className="h-4 w-4" />{progress !== null ? `กำลังอัปโหลด ${progress}%` : "อัปโหลดและใช้ไฟล์นี้"}
+        </Button>
+      </div>
+      {file && <div className="mt-2 text-xs text-slate-500">ไฟล์ที่เลือก: {file.name} ({fmtSize(file.size)})</div>}
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+        <div className="flex items-start gap-2 text-xs text-slate-500">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />ตั้งค่าแยกตามโหมดที่เข้าสู่ระบบอยู่ (Demo / Production) — เปลี่ยนในโหมดนี้ไม่กระทบอีกโหมด
+        </div>
+        {!info.isDefault && <Button variant="ghost" size="sm" onClick={reset} disabled={busy}><RotateCcw className="h-3.5 w-3.5" />กลับไปใช้คู่มือที่มากับระบบ</Button>}
+      </div>
+    </Card>
   );
 }
