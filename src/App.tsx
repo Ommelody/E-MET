@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat,
+  PanelLeftClose, PanelLeftOpen, ClipboardList, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat, BookOpen,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -23,6 +23,7 @@ import SystemSettings from "./screens/Settings";
 import Connections from "./screens/Connections";
 import Profile from "./screens/Profile";
 import QuickSearch from "./QuickSearch";
+import ManualViewer, { canEmbedPdf, openManualInNewTab } from "./ManualViewer";
 import Chat, { type ChatTarget } from "./screens/Chat";
 import { authApi, chatApi, badgesApi, setDbEnv, type MenuBadges, type DbEnv } from "./lib/api";
 import { ToastProvider, AppLogo, Modal, Button, inputClass } from "./ui";
@@ -94,6 +95,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   // Admin สลับโหมด Demo / Production (แสดงเมื่อเปิดโหมด Demo ไว้)
   const [envOptions, setEnvOptions] = useState<{ id: DbEnv; label: string }[]>([]);
   const [switchTo, setSwitchTo] = useState<DbEnv | null>(null);
@@ -441,6 +443,14 @@ export default function App() {
                         className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-brand-50 hover:text-brand-800">
                         <UserRound className="h-[18px] w-[18px] shrink-0" />ดูโปรไฟล์
                       </button>
+                      <button role="menuitem" onClick={() => {
+                        setProfileOpen(false);
+                        if (canEmbedPdf()) setManualOpen(true);
+                        else openManualInNewTab().catch(() => setManualOpen(true));
+                      }}
+                        className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] border-none bg-transparent px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-brand-50 hover:text-brand-800">
+                        <BookOpen className="h-[18px] w-[18px] shrink-0" />คู่มือการใช้งาน
+                      </button>
                       {envOptions.length > 1 && (() => {
                         const target: DbEnv = user.env === "demo" ? "production" : "demo";
                         const label = target === "demo" ? "โหมด Demo" : "โหมด Production";
@@ -496,6 +506,8 @@ export default function App() {
             </div>
           </form>
         </Modal>
+
+        {manualOpen && <ManualViewer onClose={() => setManualOpen(false)} />}
 
         {/* Bottom nav (mobile) */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-slate-200 bg-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>

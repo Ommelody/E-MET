@@ -129,6 +129,34 @@ export const announcementsApi = {
     request<any>("/announcements", { method: "PUT", body: JSON.stringify({ actorRole: actor.role, value }) }),
 };
 
+export interface ManualInfo { url: string; name: string; size?: number; updatedAt?: string; updatedBy?: string; isDefault: boolean; missing?: boolean }
+export const manualApi = {
+  get: () => request<ManualInfo>("/manual"),
+  /** อัปโหลดไฟล์ PDF ตรงไปที่ Storage (ไม่ผ่านเซิร์ฟเวอร์) แล้วตั้งเป็นคู่มือ */
+  upload: async (file: File, onProgress?: (pct: number) => void) => {
+    const { path, signedUrl } = await request<{ path: string; signedUrl: string }>("/manual/upload-url", {
+      method: "POST", body: JSON.stringify({ size: file.size, name: file.name }),
+    });
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", signedUrl);
+      xhr.setRequestHeader("Content-Type", "application/pdf");
+      xhr.setRequestHeader("x-upsert", "true");
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) return resolve();
+        let msg = xhr.responseText;
+        try { msg = JSON.parse(xhr.responseText).message || msg; } catch { /* ignore */ }
+        reject(new Error("อัปโหลดไม่สำเร็จ: " + (msg || xhr.status)));
+      };
+      xhr.onerror = () => reject(new Error("อัปโหลดไม่สำเร็จ: เชื่อมต่อ Storage ไม่ได้"));
+      xhr.send(file);
+    });
+    return request<{ success: boolean }>("/manual", { method: "PUT", body: JSON.stringify({ path, name: file.name, size: file.size }) });
+  },
+  reset: () => request<{ success: boolean }>("/manual", { method: "DELETE" }),
+};
+
 export const settingsApi = {
   get: () => request<{ settings: any; defaults: any; docLabels: Record<string, string> }>("/settings"),
   nextNumbers: (actor: User) => request<Record<string, string>>(`/settings/next-numbers${qs({ actorRole: actor.role })}`),
