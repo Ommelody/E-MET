@@ -15,6 +15,7 @@ import { chatRouter } from "./modules/chat";
 import { stockCountRouter } from "./modules/stockCount";
 import { badgesRouter } from "./modules/badges";
 import { settingsRouter } from "./modules/settings";
+import { connectionsRouter } from "./modules/connections";
 import { Router } from "./lib/router";
 import { envStatus } from "./config";
 import { db } from "./supabase";
@@ -41,6 +42,7 @@ export const app = new App()
     "POST /api/auth/register",
     "POST /api/auth/logout",
     "GET /api/auth/departments",
+    "GET /api/auth/environments",
   )
   .use("/api/health", healthRouter)
   .use("/api/auth", authRouter)
@@ -58,4 +60,5 @@ export const app = new App()
   .use("/api/stock-count", stockCountRouter)
   .use("/api/badges", badgesRouter)
   .use("/api/settings", settingsRouter)
+  .use("/api/connections", connectionsRouter)
   .use("/api/chat", chatRouter);

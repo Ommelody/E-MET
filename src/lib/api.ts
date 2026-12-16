@@ -1,8 +1,18 @@
 import type { RegisterPayload, User } from "../types";
 
+export type DbEnv = "production" | "demo";
+const ENV_KEY = "emet_env";
+/** โหมดฐานข้อมูลที่เลือกในหน้าเข้าสู่ระบบ (หลังเข้าสู่ระบบแล้ว เซิร์ฟเวอร์ใช้โหมดจาก session เท่านั้น) */
+export const getDbEnv = (): DbEnv => {
+  try { return localStorage.getItem(ENV_KEY) === "demo" ? "demo" : "production"; } catch { return "production"; }
+};
+export const setDbEnv = (env: DbEnv) => {
+  try { localStorage.setItem(ENV_KEY, env); } catch { /* ignore */ }
+};
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Emet-Env": getDbEnv() },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
@@ -26,6 +36,7 @@ const qs = (params: Record<string, any>) => {
 };
 
 export const authApi = {
+  environments: () => request<{ environments: { id: DbEnv; label: string }[] }>("/auth/environments"),
   departments: () => request<string[]>("/auth/departments"),
   login: (username: string, password: string) =>
     request<User>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
@@ -117,6 +128,18 @@ export const settingsApi = {
       method: "PUT",
       body: JSON.stringify({ actorRole: actor.role, actor: actor.username, actorName: actor.name, value }),
     }),
+};
+
+export const connectionsApi = {
+  get: () => request<{ connections: any; runtime: any }>("/connections"),
+  save: (value: any) => request<{ success: boolean; connections: any; runtime: any }>("/connections", { method: "PUT", body: JSON.stringify({ value }) }),
+  testSupabase: (body: { env: DbEnv; url?: string; serviceKey?: string }) =>
+    request<{ ok: boolean; ms: number; url: string; tables: { table: string; ok: boolean; count: number | null; error?: string }[]; sameAsProduction: boolean }>(
+      "/connections/test-supabase", { method: "POST", body: JSON.stringify(body) }),
+  testCloudflare: (body: any) => request<any>("/connections/test-cloudflare", { method: "POST", body: JSON.stringify(body) }),
+  applyCloudflare: (body: any) => request<any>("/connections/cloudflare/apply", { method: "POST", body: JSON.stringify(body) }),
+  testExternal: (env: DbEnv, id: string) =>
+    request<{ ok: boolean; status: number; ms: number; body: string }>("/connections/test-external", { method: "POST", body: JSON.stringify({ env, id }) }),
 };
 
 export const adminApi = {

@@ -4,6 +4,8 @@ import { hashPassword, verifyPassword, needsUpgrade } from "../lib/password.js";
 import { logAudit } from "../lib/audit.js";
 import { background } from "../lib/background.js";
 import { signSession, sessionCookie, clearSessionCookie, forgetUser } from "../lib/session";
+import { demoInfo, getConnections, DEFAULT_CONNECTIONS } from "../lib/connections";
+import type { Req, Res } from "../lib/router";
 
 /**
  * โมดูล Auth — คงพฤติกรรม/ข้อมูลผู้ใช้เดิมทั้งหมดไว้
@@ -12,8 +14,34 @@ import { signSession, sessionCookie, clearSessionCookie, forgetUser } from "../l
  */
 export const authRouter = Router();
 
+/** request โหมด demo แต่ยังไม่ได้เปิด/ตั้งค่าฐาน demo → ตอบ error แทนการแตะฐานข้อมูล */
+async function demoUnavailable(req: Req, res: Res) {
+  if (req.env !== "demo") return false;
+  if ((await demoInfo()).available) return false;
+  res.status(400).json({ error: "ยังไม่ได้เปิดใช้งานโหมด Demo กรุณาเลือกโหมด Production" });
+  return true;
+}
+
+// ── โหมดฐานข้อมูลที่เลือกได้ในหน้าเข้าสู่ระบบ ─────────────────────
+authRouter.get("/environments", async (_req, res) => {
+  const demo = await demoInfo();
+  let productionLabel = DEFAULT_CONNECTIONS.productionLabel;
+  try {
+    productionLabel = (await getConnections()).productionLabel;
+  } catch {
+    /* ใช้ชื่อเริ่มต้น */
+  }
+  res.json({
+    environments: [
+      { id: "production", label: productionLabel },
+      ...(demo.available ? [{ id: "demo", label: demo.label }] : []),
+    ],
+  });
+});
+
 // ── รายชื่อแผนก (ใช้ในหน้า register) ─────────────────────────
-authRouter.get("/departments", async (_req, res) => {
+authRouter.get("/departments", async (req, res) => {
+  if (await demoUnavailable(req, res)) return;
   const { data, error } = await db
     .from("departments")
     .select("name")
@@ -28,6 +56,7 @@ authRouter.post("/login", async (req, res) => {
   if (!username || !password) {
     return res.status(400).json({ error: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน" });
   }
+  if (await demoUnavailable(req, res)) return;
 
   const { data: user, error } = await db
     .from("users")
@@ -55,15 +84,16 @@ authRouter.post("/login", async (req, res) => {
     background(Promise.resolve(db.from("users").update({ password: newHash }).eq("username", user.username)));
   }
 
-  logAudit({ actor: user.username, actorName: user.name, actorRole: user.role, action: "LOGIN", detail: "เข้าสู่ระบบ", ip: req.ip });
+  logAudit({ actor: user.username, actorName: user.name, actorRole: user.role, action: "LOGIN", detail: req.env === "demo" ? "เข้าสู่ระบบ (โหมด Demo)" : "เข้าสู่ระบบ", ip: req.ip });
   // ออก session (cookie HttpOnly) — request ต่อจากนี้เซิร์ฟเวอร์จะรู้ตัวตนจาก cookie นี้เท่านั้น
   forgetUser(user.username);
-  res.setHeader("Set-Cookie", sessionCookie(await signSession(user.username), req.secure));
+  res.setHeader("Set-Cookie", sessionCookie(await signSession(user.username, req.env), req.secure));
   return res.json({
     username: user.username,
     name: user.name,
     department: user.department,
     role: user.role,
+    env: req.env,
   });
 });
 
@@ -77,7 +107,7 @@ authRouter.post("/logout", async (req, res) => {
 
 // ── ข้อมูลผู้ใช้ปัจจุบันจาก session (หน้าเว็บใช้ตรวจตอนเปิดแอป) ─────
 authRouter.get("/me", async (req, res) => {
-  res.json(req.user);
+  res.json({ ...req.user, env: req.env });
 });
 
 // ── ลงทะเบียนผู้ใช้ใหม่ ────────────────────────────────────────
@@ -86,6 +116,7 @@ authRouter.post("/register", async (req, res) => {
   if (!username || !password || !name || !department) {
     return res.status(400).json({ error: "กรอกข้อมูลไม่ครบ" });
   }
+  if (await demoUnavailable(req, res)) return;
 
   const { data: existing } = await db
     .from("users")

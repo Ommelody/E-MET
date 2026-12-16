@@ -12,6 +12,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { config, readOptional } from "../config";
 import { db } from "../supabase";
+import { runInEnv, type DbEnv } from "./dbEnv";
+import { prepareEnv } from "./connections";
 
 export type Role = "Admin" | "Manager" | "Staff" | "User";
 export interface SessionUser {
@@ -48,11 +50,14 @@ const fromB64url = (s: string) => {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
 
-interface Claims { u: string; iat: number; exp: number }
+/** e = โหมดฐานข้อมูล ("demo" เท่านั้นที่ระบุ — ไม่มีค่า = production เพื่อให้ session เดิมใช้ต่อได้) */
+interface Claims { u: string; iat: number; exp: number; e?: "demo" }
 
-export async function signSession(username: string): Promise<string> {
+export async function signSession(username: string, env: DbEnv = "production"): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const payload = b64url(enc.encode(JSON.stringify({ u: username, iat: now, exp: now + SESSION_TTL_SEC } satisfies Claims)));
+  const claims: Claims = { u: username, iat: now, exp: now + SESSION_TTL_SEC };
+  if (env === "demo") claims.e = "demo";
+  const payload = b64url(enc.encode(JSON.stringify(claims)));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await signingKey(), enc.encode(payload)));
   return `${payload}.${b64url(sig)}`;
 }
@@ -92,35 +97,40 @@ export function clearSessionCookie(secure: boolean) {
 const USER_CACHE_MS = 15_000;
 const userCache = new Map<string, { at: number; user: (SessionUser & { status: string }) | null }>();
 
-async function loadUser(username: string) {
-  const hit = userCache.get(username);
+async function loadUser(username: string, env: DbEnv) {
+  const ck = `${env}:${username}`;
+  const hit = userCache.get(ck);
   if (hit && Date.now() - hit.at < USER_CACHE_MS) return hit.user;
   const { data, error } = await db.from("users").select("username,name,department,role,status").eq("username", username).maybeSingle();
   if (error) throw new Error(error.message);
   const user = (data as any) ?? null;
-  userCache.set(username, { at: Date.now(), user });
+  userCache.set(ck, { at: Date.now(), user });
   if (userCache.size > 500) userCache.delete(userCache.keys().next().value as string);
   return user as (SessionUser & { status: string }) | null;
 }
 
 /** ล้างแคชเมื่อแก้ไขผู้ใช้ (เปลี่ยนสิทธิ์/ปิดบัญชี จะมีผลทันทีใน isolate นี้) */
 export function forgetUser(username?: string) {
-  if (username) userCache.delete(username);
-  else userCache.clear();
+  if (username) {
+    userCache.delete(`production:${username}`);
+    userCache.delete(`demo:${username}`);
+  } else userCache.clear();
 }
 
 export type AuthResult =
-  | { ok: true; user: SessionUser; renew: boolean }
+  | { ok: true; user: SessionUser; renew: boolean; env: DbEnv }
   | { ok: false; status: 401 | 403; error: string };
 
 export async function authenticate(headers: Headers): Promise<AuthResult> {
   const claims = await verifySession(readCookie(headers));
   if (!claims) return { ok: false, status: 401, error: "กรุณาเข้าสู่ระบบอีกครั้ง" };
-  const u = await loadUser(claims.u);
+  const env: DbEnv = claims.e === "demo" ? "demo" : "production";
+  if (!(await prepareEnv(env))) return { ok: false, status: 401, error: "โหมด Demo ถูกปิดใช้งานแล้ว กรุณาเข้าสู่ระบบใหม่" };
+  const u = await runInEnv(env, () => loadUser(claims.u, env));
   if (!u) return { ok: false, status: 401, error: "ไม่พบบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่" };
   if (u.status !== "active") return { ok: false, status: 401, error: "บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ" };
   const user: SessionUser = { username: u.username, name: u.name, department: u.department, role: u.role };
-  return { ok: true, user, renew: Date.now() / 1000 - claims.iat > RENEW_AFTER_SEC };
+  return { ok: true, user, env, renew: Date.now() / 1000 - claims.iat > RENEW_AFTER_SEC };
 }
 
 // ── ผู้ใช้ของ request ปัจจุบัน (ใช้ใน logAudit โดยไม่ต้องส่งต่อเอง) ──
