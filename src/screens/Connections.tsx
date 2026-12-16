@@ -71,6 +71,20 @@ function SecretInput({ value, onChange, saved, placeholder }: { value: string; o
   );
 }
 
+/** อธิบายสาเหตุที่พบบ่อยจากข้อความ error ของ Supabase */
+function hintFor(err: string) {
+  const e = err.toLowerCase();
+  if (e.includes("invalid api key") || e.includes("jwt") || e.includes("unauthorized") || e.includes("no api key"))
+    return "Key ไม่ถูกต้อง — ใช้ service_role (Legacy API keys) หรือ Secret key (sb_secret_…) จาก Project Settings → API Keys ของโปรเจกต์นี้ ไม่ใช่ anon / publishable";
+  if (e.includes("permission denied"))
+    return "ไม่มีสิทธิ์อ่านตาราง — มักเกิดจากใช้ anon / publishable key แทน service_role / secret key หรือยังรัน 01-schema.sql ไม่ครบ (ส่วน grant ท้ายไฟล์)";
+  if (e.includes("schema") && (e.includes("must be one of") || e.includes("exposed") || e.includes("pgrst106")))
+    return "ยังไม่ได้เปิด Data API ให้ schema public — Project Settings → Data API → เปิด Data API และใส่ public ใน Exposed schemas";
+  if (e.includes("does not exist") || e.includes("could not find") || e.includes("pgrst205"))
+    return "ยังไม่มีตาราง — รัน 01-schema.sql ใน SQL Editor ของโปรเจกต์นี้ (ถ้ารันแล้ว รอสักครู่ให้ Data API โหลดโครงสร้างใหม่ แล้วทดสอบอีกครั้ง)";
+  return "ตรวจว่ารัน 01-schema.sql ในโปรเจกต์นี้แล้ว และใช้ service_role / secret key ของโปรเจกต์เดียวกับ URL";
+}
+
 function TestResult({ result }: { result: any }) {
   if (!result) return null;
   if (result.error) return <p className="m-0 mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{result.error}</p>;
@@ -90,7 +104,12 @@ function TestResult({ result }: { result: any }) {
         ))}
       </div>
       {result.tables?.some((t: any) => !t.ok) && (
-        <div className="mt-1.5 text-slate-600">ตารางที่ขึ้นกากบาท: ยังไม่ได้รัน 01-schema.sql ในฐานข้อมูลนี้ หรือ key ไม่ถูกต้อง</div>
+        <div className="mt-1.5 text-slate-600">
+          {[...new Set(result.tables.filter((t: any) => !t.ok).map((t: any) => t.error))].map((e: any) => (
+            <div key={e} className="font-mono text-rose-700">ข้อความจาก Supabase: {e}</div>
+          ))}
+          <div className="mt-1">{hintFor(result.tables.find((t: any) => !t.ok)?.error || "")}</div>
+        </div>
       )}
     </div>
   );
