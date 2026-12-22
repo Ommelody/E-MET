@@ -124,11 +124,15 @@ export interface SapConnection {
   connector: { hint: string; createdAt: string; createdBy: string } | null;
   status: { at: string; ok: boolean; command: string; message: string; version: string; sqlVersion: string; config: SapSettings } | null;
   stockReadAt: string | null;
+  now: string;
+  heartbeat: { at: string; version: string; autoAt: string | null } | null;
+  test: { id: string; at: string; by: string; doneAt: string | null; pending: boolean } | null;
 }
 export const sapStockApi = {
   get: () => request<SapStock>("/sap-stock"),
   connection: () => request<SapConnection>("/sap-stock/settings"),
   saveSettings: (value: SapSettings) => request<{ success: boolean; settings: SapSettings }>("/sap-stock/settings", { method: "PUT", body: JSON.stringify(value) }),
+  requestTest: () => request<{ success: boolean }>("/sap-stock/test", { method: "POST" }),
   createToken: () => request<{ token: string }>("/sap-stock/token", { method: "POST" }),
   revokeToken: () => request<{ success: boolean }>("/sap-stock/token", { method: "DELETE" }),
 };

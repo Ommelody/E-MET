@@ -10,7 +10,7 @@
  * - ตัวกลางยืนยันตัวตนด้วยรหัสเชื่อมต่อ (Bearer token) ที่ Admin สร้างในหน้านี้
  *   เก็บเฉพาะค่าแฮชใน key "sap_connector" ของฐานเดียวกัน → รหัสของ Demo ใช้กับ Production ไม่ได้
  *
- * ค่าการเชื่อมต่อ SAP (แท็บ "เชื่อมต่อ SAP" ในตั้งค่าระบบ) เก็บใน key "sap_settings" ตัวกลางมาอ่านที่ GET /config
+ * ค่าการเชื่อมต่อ SAP (แท็บ "DI API SAP" ในการเชื่อมต่อระบบ) เก็บใน key "sap_settings" ตัวกลางมาอ่านที่ GET /config
  * E-MET ไม่เก็บและไม่ขอรหัสผ่าน SAP — อยู่ในเครื่อง Windows ที่รันตัวกลางเท่านั้น
  */
 import { Router, requireRole, type Req, type Res } from "../lib/router";
@@ -21,6 +21,10 @@ const STOCK_KEY = "sap_stock";
 const CONNECTOR_KEY = "sap_connector";
 const SETTINGS_KEY = "sap_settings";
 const STATUS_KEY = "sap_status";
+const HEARTBEAT_KEY = "sap_heartbeat";
+const TEST_KEY = "sap_test";
+/** คำขอทดสอบที่ไม่มีใครตอบเกินเวลานี้ถือว่าหมดอายุ (ไม่ให้ตัวกลางที่เพิ่งเปิดเครื่องทำคำขอเก่า) */
+const TEST_TTL_MS = 10 * 60_000;
 const SQL_VERSIONS = ["auto", "2019", "2017", "2016", "2014", "2012"];
 /** จำกัดขนาดต่อครั้ง เพื่อไม่ให้เกินเวลา CPU ของ Workers Free */
 const MAX_ITEMS = 5000;
@@ -62,6 +66,22 @@ interface ConnectorStatus {
   sqlVersion: string;
   config: Partial<SapSettings>; // ค่าที่ตัวกลางใช้จริง (จาก E-MET หรือ config.ini)
 }
+
+/** ครั้งล่าสุดที่ตัวกลางติดต่อเข้ามา — autoAt = เฉพาะที่ Windows เรียกให้เองตามเวลา */
+interface Heartbeat {
+  at: string;
+  version: string;
+  autoAt: string | null;
+}
+/** คำขอทดสอบจากปุ่มในหน้าเว็บ — ตัวกลางรับไปทำในรอบถัดไปแล้วตอบกลับทาง /status */
+interface TestRequest {
+  id: string;
+  at: string;
+  by: string;
+  doneAt: string | null;
+}
+const isPending = (t: TestRequest | null): t is TestRequest =>
+  !!t && !t.doneAt && Date.now() - new Date(t.at).getTime() < TEST_TTL_MS;
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 function readSettings(v: any): SapSettings {
@@ -113,10 +133,22 @@ async function allInventory(columns: string): Promise<any[]> {
 // เส้นทางของตัวกลาง (/config, /codes, /sync, /status) ประกาศเป็นสาธารณะใน app.ts และตรวจรหัสเชื่อมต่อเอง
 export const sapStockRouter = Router().allow("Admin", "Manager", "Staff");
 
-// GET /config — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง)
+// GET /config?command= — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง) + คำขอทดสอบที่ค้างอยู่
+// ทุกครั้งที่ตัวกลางเรียก ถือเป็นสัญญาณว่ายังทำงานอยู่
 sapStockRouter.get("/config", async (req, res) => {
   if (!(await requireConnector(req, res))) return;
-  res.json({ settings: await readKey<SapSettings>(SETTINGS_KEY) });
+  const [settings, test, last] = await Promise.all([
+    readKey<SapSettings>(SETTINGS_KEY),
+    readKey<TestRequest>(TEST_KEY),
+    readKey<Heartbeat>(HEARTBEAT_KEY),
+  ]);
+  const at = new Date().toISOString();
+  const beat: Heartbeat = {
+    at, version: (req.headers.get("User-Agent") || "").match(/^EMET-SAP-Connector\/([\d.]{1,10})/)?.[1] ?? "",
+    autoAt: req.query.command === "auto" ? at : last?.autoAt ?? null,
+  };
+  await writeKey(HEARTBEAT_KEY, beat);
+  res.json({ settings, testId: isPending(test) ? test.id : null });
 });
 
 // POST /status — ตัวกลางรายงานผลการทำงานครั้งล่าสุด (สำเร็จหรือไม่ เพราะอะไร)
@@ -128,6 +160,10 @@ sapStockRouter.post("/status", async (req, res) => {
     version: text(b.version, 20), sqlVersion: text(b.sqlVersion, 10), config: readSettings(b.config),
   };
   await writeKey(STATUS_KEY, status);
+  if (b.testId) {
+    const test = await readKey<TestRequest>(TEST_KEY);
+    if (test?.id === b.testId) await writeKey(TEST_KEY, { ...test, doneAt: status.at });
+  }
   res.json({ success: true });
 });
 
@@ -176,18 +212,33 @@ sapStockRouter.get("/", async (_req, res) => {
 // GET /settings — ค่าการเชื่อมต่อ รหัสเชื่อมต่อ (เฉพาะ 4 ตัวท้าย) และสถานะล่าสุดของตัวกลาง
 sapStockRouter.get("/settings", async (req, res) => {
   if (!requireRole(req, res, ["Admin"])) return;
-  const [settings, connector, status, stock] = await Promise.all([
-    readKey<SapSettings>(SETTINGS_KEY),
-    readKey<ConnectorInfo>(CONNECTOR_KEY),
-    readKey<ConnectorStatus>(STATUS_KEY),
+  const [rows, stock] = await Promise.all([
+    db.from("app_settings").select("key,value").in("key", [SETTINGS_KEY, CONNECTOR_KEY, STATUS_KEY, HEARTBEAT_KEY, TEST_KEY]),
     db.from("app_settings").select("readAt:value->>readAt").eq("key", STOCK_KEY).maybeSingle(),
   ]);
-  if (stock.error) throw new Error(stock.error.message);
+  if (rows.error || stock.error) throw new Error((rows.error || stock.error)!.message);
+  const saved = Object.fromEntries((rows.data ?? []).map((r: any) => [r.key, r.value]));
+  const connector: ConnectorInfo | undefined = saved[CONNECTOR_KEY];
+  const test: TestRequest | null = saved[TEST_KEY] ?? null;
   res.json({
-    settings, status,
+    now: new Date().toISOString(), // ให้หน้าเว็บคำนวณ "กี่นาทีที่แล้ว" ได้ถูก แม้นาฬิกาเครื่องผู้ใช้ไม่ตรง
+    settings: saved[SETTINGS_KEY] ?? null,
+    status: saved[STATUS_KEY] ?? null,
+    heartbeat: saved[HEARTBEAT_KEY] ?? null,
+    test: test ? { ...test, pending: isPending(test) } : null,
     connector: connector ? { hint: connector.hint, createdAt: connector.createdAt, createdBy: connector.createdBy } : null,
     stockReadAt: (stock.data as any)?.readAt ?? null,
   });
+});
+
+// POST /test — ขอให้ตัวกลางทดสอบการเชื่อมต่อ (เว็บเรียก DI API เองไม่ได้) กดซ้ำระหว่างรอ = คำขอเดิม
+sapStockRouter.post("/test", async (req, res) => {
+  if (!requireRole(req, res, ["Admin"])) return;
+  if (!isPending(await readKey<TestRequest>(TEST_KEY))) {
+    const test: TestRequest = { id: crypto.randomUUID(), at: new Date().toISOString(), by: req.user.name, doneAt: null };
+    await writeKey(TEST_KEY, test);
+  }
+  res.json({ success: true });
 });
 
 // PUT /settings — บันทึกค่าการเชื่อมต่อ (ตัวกลางใช้ค่าใหม่ในรอบถัดไป)
