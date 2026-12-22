@@ -3,3 +3,8 @@ dist/
 .wrangler/
 .dev.vars
 .env
+# โปรแกรมตัวกลาง SAP: ค่าของเครื่องที่ติดตั้ง
+connector/sap/config.ini
+connector/sap/secrets.dat
+connector/sap/state.json
+connector/sap/connector.log*

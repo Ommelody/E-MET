@@ -13,6 +13,7 @@ import { purchasingRouter } from "./modules/purchasing";
 import { auditRouter } from "./modules/audit";
 import { chatRouter } from "./modules/chat";
 import { stockCountRouter } from "./modules/stockCount";
+import { sapStockRouter } from "./modules/sapStock";
 import { badgesRouter } from "./modules/badges";
 import { settingsRouter } from "./modules/settings";
 import { manualRouter } from "./modules/manual";
@@ -44,6 +45,9 @@ export const app = new App()
     "POST /api/auth/logout",
     "GET /api/auth/departments",
     "GET /api/auth/environments",
+    // โปรแกรมตัวกลาง SAP — ไม่มี session แต่ตรวจรหัสเชื่อมต่อเองทุกครั้ง (ดู modules/sapStock.ts)
+    "GET /api/sap-stock/codes",
+    "POST /api/sap-stock/sync",
   )
   .use("/api/health", healthRouter)
   .use("/api/auth", authRouter)
@@ -59,6 +63,7 @@ export const app = new App()
   .use("/api/purchasing", purchasingRouter)
   .use("/api/audit", auditRouter)
   .use("/api/stock-count", stockCountRouter)
+  .use("/api/sap-stock", sapStockRouter)
   .use("/api/badges", badgesRouter)
   .use("/api/settings", settingsRouter)
   .use("/api/manual", manualRouter)
