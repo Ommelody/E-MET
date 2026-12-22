@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "config.ini"
 SECRETS_FILE = HERE / "secrets.dat"  # เข้ารหัสด้วย Windows DPAPI เปิดได้เฉพาะบัญชี Windows ที่รัน setup
 STATE_FILE = HERE / "state.json"  # จำประเภท SQL Server ที่ต่อสำเร็จ
+REJECTED_FILE = HERE / "login_rejected.txt"  # มีไฟล์นี้ = SAP ปฏิเสธการเข้าสู่ระบบ sync จะไม่ลองซ้ำ
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
 
@@ -33,6 +34,8 @@ TASK_NAME = "EMET SAP Stock Sync"
 DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
 BO_RECORDSET = 300  # SAPbobsCOM.BoObjectTypes.BoRecordset
 CODES_PER_QUERY = 200
+# SAP ไม่ยอมให้ผู้ใช้เข้าสู่ระบบ (-132 Error during SBO user authentication, -4008 รหัสเดียวกันในบางรุ่น)
+LOGIN_REJECTED_CODES = (-132, -4008)
 
 log = logging.getLogger("emet-sap")
 
@@ -123,12 +126,19 @@ def connect_sap(cfg, password):
         company.UseTrusted = False
         if company.Connect() == 0:
             STATE_FILE.write_text(json.dumps({"db_server": cfg["db_server"], "sql_version": version}), encoding="utf-8")
+            REJECTED_FILE.unlink(missing_ok=True)
             return company, version
-        message = f"{company.GetLastErrorCode()} {company.GetLastErrorDescription()}"
+        code = company.GetLastErrorCode()
+        message = f"{code} {company.GetLastErrorDescription()}"
+        # ลองรุ่นอื่นต่อเท่ากับใส่รหัสผิดซ้ำ บัญชี SAP อาจถูกล็อก จึงหยุดทันที
+        if code in LOGIN_REJECTED_CODES or any(w in message.lower() for w in ("password", "locked", "credential")):
+            REJECTED_FILE.write_text(message, encoding="utf-8")
+            raise ConnectorError(
+                f"SAP ไม่ยอมให้ผู้ใช้ {cfg['user']} เข้าสู่ระบบบริษัท {cfg['company']} ({message})\n"
+                "  หยุดลองแล้วเพื่อไม่ให้บัญชีถูกล็อก และ sync ตามรอบจะไม่ลองซ้ำจนกว่าจะรัน setup ใหม่หรือ test ผ่าน\n"
+                "  ตรวจว่า: เข้า SAP Business One ด้วยผู้ใช้ รหัสผ่าน และบริษัทเดียวกันนี้ได้ และบัญชีไม่ถูกล็อก"
+            )
         errors.append(f"SQL Server {version}: {message}")
-        # รหัสผ่านผิดหรือบัญชีถูกล็อก ลองรุ่นอื่นต่อจะยิ่งทำให้บัญชีถูกล็อก
-        if any(w in message.lower() for w in ("password", "locked", "credential")):
-            break
     raise ConnectorError("เชื่อมต่อ SAP ไม่ได้\n  " + "\n  ".join(errors))
 
 
@@ -202,6 +212,7 @@ def cmd_setup():
     check_token(cfg, token)
     data = json.dumps({"sap_password": password, "emet_token": token}).encode("utf-8")
     SECRETS_FILE.write_bytes(win32crypt.CryptProtectData(data, TASK_NAME, None, None, None, 0))
+    REJECTED_FILE.unlink(missing_ok=True)
     log.info("เก็บรหัสแบบเข้ารหัสไว้ที่ %s แล้ว  ต่อไปให้รัน test", SECRETS_FILE.name)
 
 
@@ -229,6 +240,8 @@ def cmd_sync():
     cfg = load_config()
     password, token = load_secrets()
     check_token(cfg, token)
+    if REJECTED_FILE.exists():
+        raise ConnectorError("ข้ามรอบนี้ เพราะ SAP ปฏิเสธการเข้าสู่ระบบครั้งก่อน  แก้รหัสผ่านด้วย setup หรือรัน test ให้ผ่านก่อน")
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     company, _ = connect_sap(cfg, password)
     try:
