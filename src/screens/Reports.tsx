@@ -115,7 +115,7 @@ const SPEC: Record<string, { headers: string[]; map: (r: any) => any[] }> = {
   },
   stockMovement: {
     headers: ["เวลา", "ประเภท", "รหัสพัสดุ", "ชื่อพัสดุ", "เปลี่ยนแปลง", "หน่วย", "คงเหลือ", "อ้างอิง", "โดย/รับโดย", "หมายเหตุ"],
-    map: (r) => [fmtDateTime(r.timestamp), r.isReceipt ? "รับเข้า" : "จ่ายออก", r.itemCode, r.itemName, `${r.quantityChange > 0 ? "+" : ""}${r.quantityChange} ${r.unit}`, r.unit, r.newStockQuantity, r.referenceNo, r.receivedBy, r.notes],
+    map: (r) => [fmtDateTime(r.timestamp), r.isReceipt ? "รับเข้า" : r.type === "Goods Receipt Reversal" ? "ยกเลิก/คืนรับเข้า" : "จ่ายออก", r.itemCode, r.itemName, `${r.quantityChange > 0 ? "+" : ""}${r.quantityChange} ${r.unit}`, r.unit, r.newStockQuantity, r.referenceNo, r.receivedBy, r.notes],
   },
   stockOnhand: {
     headers: ["รหัส", "ชื่อวัสดุ", "หมวดหมู่", "ที่ตั้ง", "คงเหลือ", "หน่วย", "Min Stock", "ราคา/หน่วย", "มูลค่ารวม", "สถานะ"],

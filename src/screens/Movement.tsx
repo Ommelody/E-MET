@@ -73,7 +73,7 @@ export default function Movement() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-slate-700">{m.isAdjustment ? "ปรับยอดตรวจนับ" : m.isReceipt ? "รับเข้า" : "จ่ายออก"} <span className="font-mono text-xs font-normal text-slate-500">{m.referenceNo || ""}</span></div>
+                            <div className="text-[13px] font-semibold text-slate-700">{m.isAdjustment ? "ปรับยอดตรวจนับ" : m.isReceipt ? "รับเข้า" : m.isReversal ? "ยกเลิก/คืนรับเข้า" : "จ่ายออก"} <span className="font-mono text-xs font-normal text-slate-500">{m.referenceNo || ""}</span></div>
                             <div className="text-[11px] text-slate-400">{fmtDateTime(m.timestamp)}</div>
                           </div>
                           <div className="shrink-0 text-right">
@@ -82,7 +82,7 @@ export default function Movement() {
                           </div>
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-500">
-                          {m.isReceipt || m.isAdjustment ? `${m.isAdjustment ? "ปรับโดย" : "รับโดย"} ${m.receivedBy || "-"}` : `${m.toDepartment ? `→ ${m.toDepartment}` : ""}${m.toRequestor ? ` (${m.toRequestor})` : ""}`}
+                          {m.isReceipt || m.isAdjustment || m.isReversal ? `${m.isAdjustment || m.isReversal ? "ปรับโดย" : "รับโดย"} ${m.receivedBy || "-"}` : `${m.toDepartment ? `→ ${m.toDepartment}` : ""}${m.toRequestor ? ` (${m.toRequestor})` : ""}`}
                         </div>
                         {m.notes && <div className="mt-0.5 text-[11px] italic text-slate-400">📝 {m.notes}</div>}
                       </div>
@@ -105,14 +105,14 @@ export default function Movement() {
                             ) : m.isReceipt ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"><ArrowDownToLine className="h-3 w-3" />รับเข้า</span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700"><ArrowUpFromLine className="h-3 w-3" />จ่ายออก</span>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700"><ArrowUpFromLine className="h-3 w-3" />{m.isReversal ? "ยกเลิก/คืนรับเข้า" : "จ่ายออก"}</span>
                             )}
                           </td>
                           <td className={`px-5 py-2.5 text-center font-bold ${m.isReceipt ? "text-emerald-600" : "text-rose-600"}`}>{m.quantityChange > 0 ? "+" : ""}{fmtNumber(m.quantityChange)} {m.unit}</td>
                           <td className="px-5 py-2.5">
                             <div className="font-mono text-xs text-slate-600">{m.referenceNo || "-"}</div>
-                            {m.isReceipt || m.isAdjustment
-                              ? <div className="text-[11px] text-slate-400">{m.isAdjustment ? "ปรับโดย" : "รับโดย"} {m.receivedBy || "-"}</div>
+                            {m.isReceipt || m.isAdjustment || m.isReversal
+                              ? <div className="text-[11px] text-slate-400">{m.isAdjustment || m.isReversal ? "ปรับโดย" : "รับโดย"} {m.receivedBy || "-"}</div>
                               : <div className="text-[11px] text-slate-400">{m.toDepartment ? `→ ${m.toDepartment}` : ""}{m.toRequestor ? ` (${m.toRequestor})` : ""}</div>}
                             {m.notes && <div className="mt-0.5 text-[11px] italic text-slate-400">📝 {m.notes}</div>}
                           </td>

@@ -137,6 +137,31 @@ export const sapStockApi = {
   revokeToken: () => request<{ success: boolean }>("/sap-stock/token", { method: "DELETE" }),
 };
 
+export interface SapReceiptSettings { enabled: boolean; startDate: string; auto: boolean; updatedAt: string; updatedBy: string }
+/** 1 บรรทัดของใบรับสินค้าใน SAP — ช่องที่เป็น optional มีเฉพาะรายการที่ยังรอจัดการ */
+export interface SapReceiptLine {
+  id: number; docNum: number; docEntry: number; docDate: string; vendorName: string; vendorRef: string;
+  itemCode: string; itemName: string; sapUnit: string; sapQuantity: number; returnedQuantity: number; canceled: boolean; net: number;
+  status: "pending" | "received" | "skipped"; receivedQuantity: number; handledBy: string | null; handledAt: string | null; note: string;
+  problem?: "noItem" | "unit" | "fraction" | null; factor?: number | null; change?: number;
+  emetName?: string | null; emetUnit?: string; emetQuantity?: number | null;
+}
+export interface SapReceipts {
+  settings: SapReceiptSettings | null;
+  lastSync: { at: string; company: string; warehouse: string } | null;
+  lines: SapReceiptLine[];
+}
+export const sapReceiptsApi = {
+  get: () => request<SapReceipts>("/sap-receipts"),
+  history: () => request<{ lines: SapReceiptLine[] }>("/sap-receipts?view=history"),
+  saveSettings: (value: Pick<SapReceiptSettings, "enabled" | "startDate" | "auto">) => request<{ success: boolean }>("/sap-receipts/settings", { method: "PUT", body: JSON.stringify(value) }),
+  setUnit: (id: number, factor: number, allItems: boolean) => request<{ success: boolean }>("/sap-receipts/unit", { method: "PUT", body: JSON.stringify({ id, factor, allItems }) }),
+  confirm: (lines: { id: number; net: number; change: number }[]) =>
+    request<{ received: number; insufficient: number; changed: number }>("/sap-receipts/confirm", { method: "POST", body: JSON.stringify({ lines }) }),
+  skip: (id: number, note: string) => request<{ success: boolean }>("/sap-receipts/skip", { method: "POST", body: JSON.stringify({ id, note }) }),
+  restore: (id: number) => request<{ success: boolean }>("/sap-receipts/restore", { method: "POST", body: JSON.stringify({ id }) }),
+};
+
 export const movementApi = {
   search: (query: string) => request<any>(`/movement${qs({ query })}`),
 };
@@ -225,7 +250,7 @@ export const adminApi = {
     request<any>(`/admin/departments/${id}${qs({ actorRole: actor.role })}`, { method: "DELETE" }),
 };
 
-export interface MenuBadges { approvals: { manager: number; stock: number; total: number }; history: number; lowStock?: number; pendingUsers?: number; accountDisabled?: boolean }
+export interface MenuBadges { approvals: { manager: number; stock: number; total: number }; history: number; sapReceipts?: number; lowStock?: number; pendingUsers?: number; accountDisabled?: boolean }
 export const badgesApi = {
   get: (user: User, since?: string, stock?: boolean) =>
     request<MenuBadges>(`/badges${qs({ username: user.username, role: user.role, since, stock: stock ? "1" : undefined })}`),

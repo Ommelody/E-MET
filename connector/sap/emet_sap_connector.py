@@ -1,11 +1,11 @@
-"""โปรแกรมตัวกลาง: อ่านยอดคงเหลือจาก SAP Business One (DI API) ส่งเข้า THAMC e-Material
+"""โปรแกรมตัวกลาง: อ่านยอดคงเหลือและใบรับสินค้าจาก SAP Business One (DI API) ส่งเข้า THAMC e-Material
 
 อ่านอย่างเดียว ไม่สร้างหรือแก้เอกสารใด ๆ ใน SAP
 ต้องรันบน Windows ที่ลง SAP DI API และ Python รุ่น bit เดียวกัน (64-bit)  ดูวิธีติดตั้งใน README.md
 
   python emet_sap_connector.py setup      เก็บรหัสผ่าน SAP และรหัสเชื่อมต่อ E-MET แบบเข้ารหัส
   python emet_sap_connector.py test       ทดสอบเชื่อมต่อ แสดงตัวอย่างยอด ไม่ส่งข้อมูล
-  python emet_sap_connector.py sync       อ่านยอดแล้วส่งเข้า E-MET หนึ่งครั้ง
+  python emet_sap_connector.py sync       อ่านยอดและใบรับสินค้าแล้วส่งเข้า E-MET หนึ่งครั้ง
   python emet_sap_connector.py schedule   ตั้งให้ Windows ดึงยอดเองตามรอบ
   python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบ และทดสอบถ้ามีคนกดปุ่มใน E-MET (Windows เรียกให้เอง)
 
@@ -33,13 +33,14 @@ STATE_FILE = HERE / "state.json"  # จำรุ่น SQL Server ที่ต�
 REJECTED_FILE = HERE / "login_rejected.txt"  # ค่าที่ SAP ปฏิเสธการเข้าสู่ระบบ  sync จะไม่ลองค่านี้ซ้ำ
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
-VERSION = "1.2"
+VERSION = "1.3"
 TICK_MINUTES = 1  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
 
 # SAPbobsCOM.BoDataServerTypes
 DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
 BO_RECORDSET = 300  # SAPbobsCOM.BoObjectTypes.BoRecordset
 CODES_PER_QUERY = 200
+RECEIPTS_PER_POST = 500
 # SAP ไม่ยอมให้ผู้ใช้เข้าสู่ระบบ (-132 Error during SBO user authentication, -4008 รหัสเดียวกันในบางรุ่น)
 LOGIN_REJECTED_CODES = (-132, -4008)
 
@@ -91,6 +92,8 @@ def apply_emet_settings(cfg, token, command):
         reply = call_emet(cfg, token, "GET", f"/config?command={command}")
         settings = reply["settings"]
         current["test_id"] = reply.get("testId")
+        # วันที่เริ่มดึงใบรับสินค้า  ไม่มี = ยังไม่ได้เปิดใช้ใน E-MET
+        current["receipts_since"] = (reply.get("receipts") or {}).get("since")
     except ConnectorError as e:
         if e.http_status != 404:  # 404 = E-MET รุ่นที่ยังไม่มีแท็บตั้งค่า
             raise
@@ -237,10 +240,43 @@ def read_stock(company, warehouse, emet_codes):
     return sorted(rows.values())
 
 
+def read_receipts(company, warehouse, since):
+    """ทุกบรรทัดของใบรับสินค้า (Goods Receipt PO) เข้าคลังนี้ตั้งแต่วันที่ since (YYYY-MM-DD)
+
+    จำนวนเป็นหน่วยนับคลังของ SAP (InvQty)  หักใบคืนสินค้าที่อ้างอิงใบรับแล้วแยกไว้ในช่อง returned
+    CANCELED: N = ปกติ  Y = ถูกยกเลิก  C = เอกสารที่ใช้ยกเลิก (ไม่ใช่การรับของ จึงไม่ดึง)
+    """
+    rs = company.GetBusinessObject(BO_RECORDSET)
+    rs.DoQuery(
+        "SELECT T0.DocEntry, T1.LineNum, T0.DocNum, CONVERT(varchar(10), T0.DocDate, 120), T0.CardName, T0.NumAtCard, "
+        "T1.ItemCode, T2.ItemName, T2.InvntryUom, T1.InvQty, ISNULL(T3.Qty, 0), T0.CANCELED "
+        "FROM OPDN T0 INNER JOIN PDN1 T1 ON T1.DocEntry = T0.DocEntry "
+        "INNER JOIN OITM T2 ON T2.ItemCode = T1.ItemCode "
+        "LEFT JOIN (SELECT R1.BaseEntry, R1.BaseLine, SUM(R1.InvQty) AS Qty "
+        "FROM RPD1 R1 INNER JOIN ORPD R0 ON R0.DocEntry = R1.DocEntry "
+        "WHERE R1.BaseType = 20 AND R0.CANCELED = 'N' GROUP BY R1.BaseEntry, R1.BaseLine) T3 "
+        "ON T3.BaseEntry = T1.DocEntry AND T3.BaseLine = T1.LineNum "
+        f"WHERE T1.WhsCode = {sql_text(warehouse)} AND T0.DocDate >= '{since.replace('-', '')}' "
+        "AND T0.CANCELED <> 'C' AND T2.InvntItem = 'Y' AND T1.InvQty > 0 "
+        "ORDER BY T0.DocEntry, T1.LineNum"
+    )
+    lines = []
+    while not rs.EoF:
+        v = [rs.Fields.Item(i).Value for i in range(12)]
+        names = [str(x or "").strip() for x in v[3:9]]
+        lines.append({
+            "docEntry": int(v[0]), "lineNum": int(v[1]), "docNum": int(v[2]), "docDate": names[0],
+            "vendorName": names[1], "vendorRef": names[2], "itemCode": names[3], "itemName": names[4], "unit": names[5],
+            "quantity": float(v[9]), "returned": float(v[10] or 0), "canceled": str(v[11]).strip() == "Y",
+        })
+        rs.MoveNext()
+    return lines
+
+
 # ── E-MET ─────────────────────────────────────────────────────
-def call_emet(cfg, token, method, path, body=None):
+def call_emet(cfg, token, method, path, body=None, api="/api/sap-stock"):
     request = urllib.request.Request(
-        cfg["url"] + "/api/sap-stock" + path,
+        cfg["url"] + api + path,
         method=method,
         data=None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8"),
         headers={
@@ -335,16 +371,24 @@ def test_connection(cfg, password, token):
     try:
         log.info("ต่อ SAP ได้  บริษัท: %s  ฐาน: %s  SQL Server %s", company.CompanyName, company.CompanyDB, version)
         rows = query_stock(company, cfg["warehouse"], "T0.OnHand <> 0")
+        since = current.get("receipts_since")
+        receipts = read_receipts(company, cfg["warehouse"], since) if since else None
     finally:
         company.Disconnect()
     log.info("คลัง %s มีพัสดุที่มียอดคงเหลือ %d รายการ  ตัวอย่าง:", cfg["warehouse"], len(rows))
     for code, name, unit, on_hand, _, _ in rows[:10]:
         log.info("  %s  %s  %g %s", code, name, on_hand, unit)
+    if receipts is not None:
+        log.info("ใบรับสินค้าตั้งแต่ %s มี %d บรรทัด  ล่าสุด:", since, len(receipts))
+        for r in receipts[-5:]:
+            log.info("  ใบ %s  %s  %s  %g %s%s", r["docNum"], r["docDate"], r["itemCode"], r["quantity"], r["unit"],
+                     "  (ยกเลิก)" if r["canceled"] else "")
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     known = {c.strip().upper() for c in codes}
     log.info("ต่อ E-MET ฐาน %s ได้  มีพัสดุ %d รายการ  รหัสตรงกับ SAP %d รายการ",
              cfg["environment"], len(codes), sum(r[0].upper() in known for r in rows))
-    return f"ทดสอบผ่าน คลัง {cfg['warehouse']} ใน {cfg['company']} มีพัสดุที่มียอด {len(rows)} รายการ (ยังไม่ได้ส่งยอดเข้า E-MET)"
+    return (f"ทดสอบผ่าน คลัง {cfg['warehouse']} ใน {cfg['company']} มีพัสดุที่มียอด {len(rows)} รายการ"
+            + (f" ใบรับสินค้าตั้งแต่ {since} {len(receipts)} บรรทัด" if since else "") + " (ยังไม่ได้ส่งเข้า E-MET)")
 
 
 def cmd_sync():
@@ -370,6 +414,13 @@ def sync_stock(cfg, password, token):
     try:
         read_at = datetime.now(timezone.utc).isoformat()
         rows = read_stock(company, cfg["warehouse"], codes)
+        since = current.get("receipts_since")
+        receipts, receipts_error = None, None
+        if since:
+            try:
+                receipts = read_receipts(company, cfg["warehouse"], since)
+            except Exception as e:  # อ่านใบรับไม่ได้ ก็ยังต้องส่งยอดคงเหลือ
+                receipts_error = e
         source = {"company": company.CompanyDB, "companyName": company.CompanyName}
     finally:
         company.Disconnect()
@@ -377,7 +428,27 @@ def sync_stock(cfg, password, token):
         raise ConnectorError(f"ไม่พบพัสดุในคลัง {cfg['warehouse']}  ตรวจรหัสคลัง")
     result = call_emet(cfg, token, "POST", "/sync",
                        {**source, "warehouse": cfg["warehouse"], "readAt": read_at, "items": rows})
-    return f"ส่งยอดคลัง {cfg['warehouse']} จาก {source['company']} เข้า E-MET ฐาน {cfg['environment']} แล้ว {result['count']} รายการ"
+    message = f"ส่งยอดคลัง {cfg['warehouse']} จาก {source['company']} เข้า E-MET ฐาน {cfg['environment']} แล้ว {result['count']} รายการ"
+    if receipts_error:
+        raise ConnectorError(f"{message} แต่อ่านใบรับสินค้าจาก SAP ไม่ได้: {receipts_error}")
+    if receipts is None:
+        return message
+    try:
+        received = send_receipts(cfg, token, source["company"], receipts)
+    except ConnectorError as e:
+        raise ConnectorError(f"{message} แต่ส่งใบรับสินค้าไม่สำเร็จ: {e}") from e
+    return f"{message} และใบรับสินค้า {len(receipts)} บรรทัด" + (f" (รับอัตโนมัติ {received} รายการ)" if received else "")
+
+
+def send_receipts(cfg, token, company, lines):
+    """ส่งทุกบรรทัดทุกครั้ง  E-MET จำบรรทัดที่เคยได้รับแล้วเอง  คืนจำนวนที่ถูกรับอัตโนมัติ"""
+    # ไม่มีใบรับเลยก็ต้องส่งชุดว่าง 1 ครั้ง เพื่อให้ E-MET รู้ว่าดึงแล้ว
+    for i in range(0, max(len(lines), 1), RECEIPTS_PER_POST):
+        result = call_emet(cfg, token, "POST", "/sync", {
+            "company": company, "warehouse": cfg["warehouse"], "lines": lines[i : i + RECEIPTS_PER_POST],
+            "last": i + RECEIPTS_PER_POST >= len(lines),
+        }, api="/api/sap-receipts")
+    return result["received"]
 
 
 def cmd_schedule():
