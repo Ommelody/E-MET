@@ -37,7 +37,7 @@ const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
 type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "sap-stock" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
 
-interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; /** ซ่อนเมื่อเข้าสู่ระบบโหมด Demo */ prodOnly?: boolean; }
+interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
 
 const NAV: NavItem[] = [
   { id: "announcements", label: "ประกาศข่าวสาร", icon: Megaphone, group: "ภาพรวม" },
@@ -57,7 +57,7 @@ const NAV: NavItem[] = [
   { id: "audit", label: "บันทึกการใช้งาน", icon: ScrollText, roles: ["Admin"], group: "ตั้งค่าระบบ" },
   { id: "admin", label: "ผู้ดูแลระบบ", icon: Shield, roles: ["Admin"], group: "ตั้งค่าระบบ" },
   { id: "settings", label: "ตั้งค่าระบบ", icon: SettingsIcon, roles: ["Admin"], group: "ตั้งค่าระบบ" },
-  { id: "connections", label: "การเชื่อมต่อระบบ", icon: Plug, roles: ["Admin"], group: "ตั้งค่าระบบ", prodOnly: true },
+  { id: "connections", label: "การเชื่อมต่อระบบ", icon: Plug, roles: ["Admin"], group: "ตั้งค่าระบบ" },
 ];
 
 const ALL_TABS: TabId[] = [...NAV.map((n) => n.id), "profile"];
@@ -72,7 +72,6 @@ const pathOf = (t: TabId) => `/${t}`;
 
 const canAccess = (t: TabId, user: User | null) => {
   const n = NAV.find((x) => x.id === t);
-  if (n?.prodOnly && user?.env === "demo") return false;
   return !n || !n.roles || (!!user && n.roles.includes(user.role));
 };
 
@@ -96,7 +95,7 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"sap" | undefined>();
+  const [connectionsTab, setConnectionsTab] = useState<"sap" | undefined>();
   const [profileOpen, setProfileOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   // Admin สลับโหมด Demo / Production (แสดงเมื่อเปิดโหมด Demo ไว้)
@@ -250,7 +249,7 @@ export default function App() {
   // ยังไม่เข้าสู่ระบบ: คง URL เดิมไว้ เพื่อให้ลิงก์ตรง (เช่น /approvals) พาไปหน้านั้นหลังล็อกอิน
   if (!user) return <ToastProvider><Login onLogin={(u) => { setAndStore(u); setTab(tabFromPath(window.location.pathname) || DEFAULT_TAB, true); }} /></ToastProvider>;
 
-  const go = (t: TabId) => { setTab(t); setMobileOpen(false); setSettingsTab(undefined); };
+  const go = (t: TabId) => { setTab(t); setMobileOpen(false); setConnectionsTab(undefined); };
   const openReqChat = (reqId: string) => { setChatTarget({ kind: "requisition", id: reqId }); go("chat"); };
   const countBadge = (n: number, cls = "", tone = "bg-rose-500", title?: string) => n > 0 && (
     <span title={title} className={`flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white ${tone} ${cls}`}>{n > 99 ? "99+" : n}</span>
@@ -374,15 +373,15 @@ export default function App() {
       case "chat": return <Chat user={user} target={chatTarget} onTargetHandled={() => setChatTarget(null)} onUnreadChange={setChatUnread} />;
       case "goods-receipt": return <GoodsReceipt user={user} />;
       case "stock-count": return <StockCount user={user} />;
-      case "sap-stock": return <SapStock user={user} onOpenSettings={() => { go("settings"); setSettingsTab("sap"); }} />;
+      case "sap-stock": return <SapStock user={user} onOpenSettings={() => { go("connections"); setConnectionsTab("sap"); }} />;
       case "movement": return <Movement />;
       case "reports": return <Reports user={user} />;
       case "good-issue-sap": return <GoodIssueSAP />;
       case "purchasing": return <Purchasing user={user} />;
       case "audit": return <Audit user={user} />;
       case "admin": return <Admin user={user} />;
-      case "settings": return <SystemSettings user={user} initialTab={settingsTab} />;
-      case "connections": return <Connections user={user} />;
+      case "settings": return <SystemSettings user={user} />;
+      case "connections": return <Connections user={user} initialTab={connectionsTab} />;
       case "profile": return <Profile user={user} onUpdate={setAndStore} />;
       default: return <Dashboard user={user} onNavigate={(t) => go(t as TabId)} />;
     }

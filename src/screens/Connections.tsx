@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Database, FlaskConical, Cloud, Plug, Save, Shield, CheckCircle2, XCircle, Info, Plus, Trash2, Send, KeyRound, RefreshCw, Webhook, HardDrive,
+  Database, FlaskConical, Cloud, Plug, Save, Shield, CheckCircle2, XCircle, Info, Plus, Trash2, Send, KeyRound, RefreshCw, Webhook, HardDrive, Boxes,
 } from "lucide-react";
 import { connectionsApi, type DbEnv } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
+import SapSettings from "./SapSettings";
 
 interface SecretView { set: boolean; hint: string }
 type ExtType = "webhook" | "line" | "api";
@@ -19,7 +20,7 @@ interface FormValue {
   cloudflare: { accountId: string; projectName: string; apiToken: string };
   external: Record<DbEnv, ExtForm[]>;
 }
-type TabId = "production" | "demo" | "cloudflare";
+type TabId = "production" | "demo" | "cloudflare" | "sap";
 
 const EXT_LABEL: Record<ExtType, string> = { webhook: "Webhook (ส่ง JSON)", line: "LINE Messaging API", api: "API อื่น ๆ (GET)" };
 const EXT_HINT: Record<ExtType, string> = {
@@ -115,9 +116,9 @@ function TestResult({ result }: { result: any }) {
   );
 }
 
-export default function Connections({ user }: { user: User }) {
+export default function Connections({ user, initialTab }: { user: User; initialTab?: TabId }) {
   const toast = useToast();
-  const [tab, setTab] = useState<TabId>("production");
+  const [tab, setTab] = useState<TabId>(initialTab ?? "production");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [masked, setMasked] = useState<any>(null);
@@ -151,7 +152,16 @@ export default function Connections({ user }: { user: User }) {
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(base), [form, base]);
 
   if (user.role !== "Admin") return <EmptyState icon={<Shield className="h-6 w-6" />} title="เฉพาะผู้ดูแลระบบ" hint="คุณไม่มีสิทธิ์เข้าถึงหน้านี้" />;
-  if (user.env === "demo") return <EmptyState icon={<FlaskConical className="h-6 w-6" />} title="ไม่สามารถใช้ในโหมด Demo" hint="ออกจากระบบแล้วเข้าสู่ระบบโหมด Production เพื่อตั้งค่าการเชื่อมต่อ" />;
+  // ค่า SAP แยกตามโหมด จึงตั้งในโหมด Demo ได้ ส่วนแท็บอื่นตั้งได้จากโหมด Production เท่านั้น
+  if (user.env === "demo") return (
+    <div className="pb-24">
+      <PageHeader title="การเชื่อมต่อระบบ" subtitle="DI API SAP ของโหมด Demo · ฐานข้อมูลและ Cloudflare ตั้งได้ในโหมด Production เท่านั้น" />
+      <div className="mb-4 inline-flex rounded-xl bg-slate-100 p-1">
+        <span className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm"><Boxes className="h-4 w-4" />DI API SAP</span>
+      </div>
+      <SapSettings user={user} />
+    </div>
+  );
   if (loading || !form || !masked) return <Spinner label="กำลังโหลด…" />;
 
   const save = async () => {
@@ -329,13 +339,16 @@ export default function Connections({ user }: { user: User }) {
 
   return (
     <div className="pb-24">
-      <PageHeader title="การเชื่อมต่อระบบ" subtitle="ฐานข้อมูล Supabase (Production / Demo), Cloudflare และการเชื่อมต่อภายนอก" />
+      <PageHeader title="การเชื่อมต่อระบบ" subtitle="ฐานข้อมูล Supabase (Production / Demo), Cloudflare, การเชื่อมต่อภายนอก และ SAP" />
 
       <div className="mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
         {tabBtn("production", <Database className="h-4 w-4" />, "ฐานข้อมูล Production")}
         {tabBtn("demo", <FlaskConical className="h-4 w-4" />, "ฐานข้อมูล Demo")}
         {tabBtn("cloudflare", <Cloud className="h-4 w-4" />, "Cloudflare")}
+        {tabBtn("sap", <Boxes className="h-4 w-4" />, "DI API SAP")}
       </div>
+
+      {tab === "sap" && <SapSettings user={user} />}
 
       {tab === "production" && (
         <div className="flex flex-col gap-4">

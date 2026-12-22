@@ -7,9 +7,9 @@
   python emet_sap_connector.py test       ทดสอบเชื่อมต่อ แสดงตัวอย่างยอด ไม่ส่งข้อมูล
   python emet_sap_connector.py sync       อ่านยอดแล้วส่งเข้า E-MET หนึ่งครั้ง
   python emet_sap_connector.py schedule   ตั้งให้ Windows ดึงยอดเองตามรอบ
-  python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบแล้ว (Windows เรียกให้เอง)
+  python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบ และทดสอบถ้ามีคนกดปุ่มใน E-MET (Windows เรียกให้เอง)
 
-ค่าการเชื่อมต่อ SAP ใช้จาก E-MET (ตั้งค่าระบบ > เชื่อมต่อ SAP) ถ้ายังไม่ได้บันทึกที่นั่นจะใช้จาก config.ini
+ค่าการเชื่อมต่อ SAP ใช้จาก E-MET (การเชื่อมต่อระบบ > DI API SAP) ถ้ายังไม่ได้บันทึกที่นั่นจะใช้จาก config.ini
 """
 import configparser
 import getpass
@@ -33,8 +33,8 @@ STATE_FILE = HERE / "state.json"  # จำรุ่น SQL Server ที่ต�
 REJECTED_FILE = HERE / "login_rejected.txt"  # ค่าที่ SAP ปฏิเสธการเข้าสู่ระบบ  sync จะไม่ลองค่านี้ซ้ำ
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
-VERSION = "1.1"
-TICK_MINUTES = 5  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
+VERSION = "1.2"
+TICK_MINUTES = 1  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
 
 # SAPbobsCOM.BoDataServerTypes
 DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
@@ -85,17 +85,19 @@ def load_config():
     return cfg
 
 
-def apply_emet_settings(cfg, token):
+def apply_emet_settings(cfg, token, command):
     """ใช้ค่าที่บันทึกใน E-MET แทน config.ini (ถ้ามี) แล้วตรวจว่าครบและถูกต้อง"""
     try:
-        settings = call_emet(cfg, token, "GET", "/config")["settings"]
+        reply = call_emet(cfg, token, "GET", f"/config?command={command}")
+        settings = reply["settings"]
+        current["test_id"] = reply.get("testId")
     except ConnectorError as e:
         if e.http_status != 404:  # 404 = E-MET รุ่นที่ยังไม่มีแท็บตั้งค่า
             raise
         settings = None
     if settings:
         cfg = {**cfg, **{key: settings[name] for key, name in SAP_KEYS.items()}}
-    source = "E-MET (ตั้งค่าระบบ > เชื่อมต่อ SAP)" if settings else "config.ini"
+    source = "E-MET (การเชื่อมต่อระบบ > DI API SAP)" if settings else "config.ini"
     missing = [key for key in SAP_KEYS if not cfg[key]]
     if missing:
         raise ConnectorError(f"ยังไม่ได้กรอก {', '.join(missing)} ใน {source}")
@@ -153,6 +155,14 @@ def check_token(cfg, token):
 # ── SAP ───────────────────────────────────────────────────────
 def login_key(cfg):
     return " | ".join([*target_of(cfg), cfg["company"].lower()])
+
+
+def ensure_not_rejected(cfg):
+    if REJECTED_FILE.exists() and REJECTED_FILE.read_text(encoding="utf-8") == login_key(cfg):
+        raise ConnectorError(
+            f"ยังไม่ได้ลองเข้า SAP เพราะ SAP ปฏิเสธการเข้าสู่ระบบของ {cfg['user']} ที่ {cfg['company']} ครั้งก่อน (กันบัญชีถูกล็อก)\n"
+            "  แก้ค่าการเชื่อมต่อ หรือรัน setup / test บนเครื่อง Windows ให้ผ่านก่อน"
+        )
 
 
 def connect_sap(cfg, password):
@@ -258,11 +268,11 @@ def call_emet(cfg, token, method, path, body=None):
 
 
 # ── คำสั่ง ────────────────────────────────────────────────────
-# ค่าของการรันครั้งนี้ ใช้รายงานผลกลับ E-MET  มีเมื่อรู้ค่าการเชื่อมต่อแล้ว
+# ค่าของการรันครั้งนี้ ใช้รายงานผลกลับ E-MET  (cfg, token, test_id ของคำขอจากปุ่มทดสอบ)
 current = {}
 
 
-def prepare():
+def prepare(command):
     """คืน (cfg, รหัสผ่าน SAP, token) ที่พร้อมใช้"""
     cfg = load_config()
     password, token, confirmed = load_secrets()
@@ -270,7 +280,7 @@ def prepare():
     # secrets.dat รุ่นแรกไม่ได้เก็บเซิร์ฟเวอร์ไว้ ใช้ค่าใน config.ini เครื่องนี้แทน
     confirmed = confirmed or target_of(cfg)
     current.update(cfg=cfg, token=token)
-    cfg = current["cfg"] = apply_emet_settings(cfg, token)
+    cfg = current["cfg"] = apply_emet_settings(cfg, token, command)
     if target_of(cfg) != confirmed:
         raise ConnectorError(
             f"เซิร์ฟเวอร์หรือผู้ใช้ SAP ไม่ตรงกับที่ยืนยันไว้ในเครื่องนี้ ({cfg['db_server']}, {cfg['sld_server']}, {cfg['user']})\n"
@@ -280,14 +290,18 @@ def prepare():
 
 
 def report(command, ok, message):
-    """แจ้งผลให้เห็นในแท็บเชื่อมต่อ SAP  แจ้งไม่ได้ก็ไม่ถือว่างานล้มเหลว"""
+    """แจ้งผลให้เห็นในแท็บ DI API SAP  แจ้งไม่ได้ก็ไม่ถือว่างานล้มเหลว"""
     if "cfg" not in current:
         return
     cfg = current["cfg"]
+    test_id = current.pop("test_id", None) if command in ("test", "auto") else None
+    if test_id:
+        command = "test"  # รอบอัตโนมัติที่ทำตามปุ่มทดสอบ
     try:
         call_emet(cfg, current["token"], "POST", "/status", {
             "ok": ok, "command": command, "message": message, "version": VERSION,
             "sqlVersion": str(load_state().get("sql_version", "")),
+            "testId": test_id,
             "config": {name: cfg[key] for key, name in SAP_KEYS.items()},
         })
     except ConnectorError as e:
@@ -300,7 +314,7 @@ def cmd_setup():
     cfg = load_config()
     token = getpass.getpass("รหัสเชื่อมต่อ E-MET (วางด้วยคลิกขวา ไม่แสดงบนจอ): ").strip()
     check_token(cfg, token)
-    cfg = apply_emet_settings(cfg, token)
+    cfg = apply_emet_settings(cfg, token, "setup")
     log.info("ฐานข้อมูล SAP: %s  SLD: %s  บริษัท: %s", cfg["db_server"], cfg["sld_server"], cfg["company"])
     log.info("รหัสผ่านจะถูกส่งไปที่เซิร์ฟเวอร์นี้ ถ้าไม่ถูกต้องให้กด Ctrl+C")
     password = getpass.getpass(f"รหัสผ่าน SAP ของ {cfg['user']} (ไม่แสดงบนจอ): ")
@@ -313,7 +327,10 @@ def cmd_setup():
 
 
 def cmd_test():
-    cfg, password, token = prepare()
+    return test_connection(*prepare("test"))
+
+
+def test_connection(cfg, password, token):
     company, version = connect_sap(cfg, password)
     try:
         log.info("ต่อ SAP ได้  บริษัท: %s  ฐาน: %s  SQL Server %s", company.CompanyName, company.CompanyDB, version)
@@ -331,24 +348,23 @@ def cmd_test():
 
 
 def cmd_sync():
-    return sync_stock(*prepare())
+    return sync_stock(*prepare("sync"))
 
 
 def cmd_auto():
-    cfg, password, token = prepare()
-    # เผื่อ 1 นาที เพราะ Windows เรียกไม่ตรงวินาที
-    if time.time() - load_state().get("last_auto", 0) < (cfg["interval_minutes"] - 1) * 60:
+    cfg, password, token = prepare("auto")
+    if current.get("test_id"):
+        ensure_not_rejected(cfg)  # กดปุ่มซ้ำต้องไม่ทำให้บัญชีถูกล็อก
+        report("test", True, test_connection(cfg, password, token))
+    # เผื่อครึ่งนาที เพราะ Windows เรียกไม่ตรงวินาที
+    if time.time() - load_state().get("last_auto", 0) < cfg["interval_minutes"] * 60 - 30:
         raise NotDue
     update_state(last_auto=time.time())
     return sync_stock(cfg, password, token)
 
 
 def sync_stock(cfg, password, token):
-    if REJECTED_FILE.exists() and REJECTED_FILE.read_text(encoding="utf-8") == login_key(cfg):
-        raise ConnectorError(
-            f"ไม่ได้ดึงยอด เพราะ SAP ปฏิเสธการเข้าสู่ระบบของ {cfg['user']} ที่ {cfg['company']} ครั้งก่อน\n"
-            "  แก้ค่าการเชื่อมต่อ รัน setup ใหม่ หรือรัน test ให้ผ่านก่อน"
-        )
+    ensure_not_rejected(cfg)
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     company, _ = connect_sap(cfg, password)
     try:
@@ -365,7 +381,7 @@ def sync_stock(cfg, password, token):
 
 
 def cmd_schedule():
-    cfg, _, _ = prepare()
+    cfg, _, _ = prepare("schedule")
     # pythonw.exe ไม่เปิดหน้าต่างดำทุกครั้งที่รัน
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     python = pythonw if pythonw.exists() else Path(sys.executable)
