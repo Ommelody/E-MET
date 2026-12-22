@@ -114,10 +114,21 @@ export type SapRow = [string, string, string, number, number, number];
 export interface SapStock {
   snapshot: { company: string; companyName: string; warehouse: string; readAt: string; receivedAt: string; items: SapRow[] } | null;
   inventory: { id: number; code: string; name: string; unit: string | null; quantity: number; category: string | null }[];
+}
+export interface SapSettings {
+  dbServer: string; sldServer: string; company: string; user: string; warehouse: string;
+  sqlVersion: string; intervalMinutes: number;
+}
+export interface SapConnection {
+  settings: SapSettings | null;
   connector: { hint: string; createdAt: string; createdBy: string } | null;
+  status: { at: string; ok: boolean; command: string; message: string; version: string; sqlVersion: string; config: SapSettings } | null;
+  stockReadAt: string | null;
 }
 export const sapStockApi = {
   get: () => request<SapStock>("/sap-stock"),
+  connection: () => request<SapConnection>("/sap-stock/settings"),
+  saveSettings: (value: SapSettings) => request<{ success: boolean; settings: SapSettings }>("/sap-stock/settings", { method: "PUT", body: JSON.stringify(value) }),
   createToken: () => request<{ token: string }>("/sap-stock/token", { method: "POST" }),
   revokeToken: () => request<{ success: boolean }>("/sap-stock/token", { method: "DELETE" }),
 };

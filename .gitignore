@@ -7,4 +7,5 @@ dist/
 connector/sap/config.ini
 connector/sap/secrets.dat
 connector/sap/state.json
+connector/sap/login_rejected.txt
 connector/sap/connector.log*

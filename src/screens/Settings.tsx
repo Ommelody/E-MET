@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Settings, Hash, CalendarRange, ShoppingCart, Shield, Save, RotateCcw, Info, FileText, BookOpen, Upload, ExternalLink } from "lucide-react";
+import { Settings, Hash, CalendarRange, ShoppingCart, Shield, Save, RotateCcw, Info, FileText, BookOpen, Upload, ExternalLink, Plug } from "lucide-react";
 import { settingsApi, manualApi, type ManualInfo } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
+import SapSettings from "./SapSettings";
 
 type DocType = "REQ" | "GI1" | "GI2";
 interface DocCfg {
@@ -50,9 +51,9 @@ function patternText(c: DocCfg) {
   return `${c.prefix}${c.separator}${datePart}${"N".repeat(c.runDigits)}`;
 }
 
-export default function SystemSettings({ user }: { user: User }) {
+export default function SystemSettings({ user, initialTab }: { user: User; initialTab?: "sap" }) {
   const toast = useToast();
-  const [tab, setTab] = useState<"docs" | "fiscal" | "purchasing" | "manual">("docs");
+  const [tab, setTab] = useState<"docs" | "fiscal" | "purchasing" | "manual" | "sap">(initialTab ?? "docs");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<SettingsValue | null>(null);
@@ -108,6 +109,7 @@ export default function SystemSettings({ user }: { user: User }) {
         {tabBtn("fiscal", <CalendarRange className="h-4 w-4" />, "ปีงบประมาณ")}
         {tabBtn("purchasing", <ShoppingCart className="h-4 w-4" />, "จุดสั่งซื้อ")}
         {tabBtn("manual", <BookOpen className="h-4 w-4" />, "คู่มือการใช้งาน")}
+        {tabBtn("sap", <Plug className="h-4 w-4" />, "เชื่อมต่อ SAP")}
       </div>
 
       {tab === "docs" && (
@@ -229,6 +231,7 @@ export default function SystemSettings({ user }: { user: User }) {
       )}
 
       {tab === "manual" && <ManualSettings />}
+      {tab === "sap" && <SapSettings user={user} />}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-4 lg:bottom-6">
         {dirty && (

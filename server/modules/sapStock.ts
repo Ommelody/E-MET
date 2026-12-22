@@ -9,6 +9,9 @@
  * - ไม่แก้ inventory.quantity และไม่บันทึกการเคลื่อนไหวใด ๆ — ใช้เทียบส่วนต่างเท่านั้น
  * - ตัวกลางยืนยันตัวตนด้วยรหัสเชื่อมต่อ (Bearer token) ที่ Admin สร้างในหน้านี้
  *   เก็บเฉพาะค่าแฮชใน key "sap_connector" ของฐานเดียวกัน → รหัสของ Demo ใช้กับ Production ไม่ได้
+ *
+ * ค่าการเชื่อมต่อ SAP (แท็บ "เชื่อมต่อ SAP" ในตั้งค่าระบบ) เก็บใน key "sap_settings" ตัวกลางมาอ่านที่ GET /config
+ * E-MET ไม่เก็บและไม่ขอรหัสผ่าน SAP — อยู่ในเครื่อง Windows ที่รันตัวกลางเท่านั้น
  */
 import { Router, requireRole, type Req, type Res } from "../lib/router";
 import { db } from "../supabase";
@@ -16,6 +19,9 @@ import { logAudit } from "../lib/audit";
 
 const STOCK_KEY = "sap_stock";
 const CONNECTOR_KEY = "sap_connector";
+const SETTINGS_KEY = "sap_settings";
+const STATUS_KEY = "sap_status";
+const SQL_VERSIONS = ["auto", "2019", "2017", "2016", "2014", "2012"];
 /** จำกัดขนาดต่อครั้ง เพื่อไม่ให้เกินเวลา CPU ของ Workers Free */
 const MAX_ITEMS = 5000;
 const PAGE = 1000; // จำนวนแถวสูงสุดต่อครั้งของ Supabase Data API
@@ -35,6 +41,36 @@ interface ConnectorInfo {
   hint: string;
   createdAt: string;
   createdBy: string;
+}
+
+interface SapSettings {
+  dbServer: string;
+  sldServer: string;
+  company: string;
+  user: string;
+  warehouse: string;
+  sqlVersion: string;
+  intervalMinutes: number;
+}
+/** ผลการทำงานครั้งล่าสุดที่ตัวกลางรายงาน */
+interface ConnectorStatus {
+  at: string;
+  ok: boolean;
+  command: string;
+  message: string;
+  version: string;
+  sqlVersion: string;
+  config: Partial<SapSettings>; // ค่าที่ตัวกลางใช้จริง (จาก E-MET หรือ config.ini)
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+function readSettings(v: any): SapSettings {
+  return {
+    dbServer: text(v?.dbServer, 100), sldServer: text(v?.sldServer, 100), company: text(v?.company, 100),
+    user: text(v?.user, 50), warehouse: text(v?.warehouse, 20),
+    sqlVersion: SQL_VERSIONS.includes(v?.sqlVersion) ? v.sqlVersion : "auto",
+    intervalMinutes: Number(v?.intervalMinutes),
+  };
 }
 
 async function readKey<T>(key: string): Promise<T | null> {
@@ -74,8 +110,26 @@ async function allInventory(columns: string): Promise<any[]> {
   }
 }
 
-// เส้นทางของตัวกลาง (/codes, /sync) ประกาศเป็นสาธารณะใน app.ts และตรวจรหัสเชื่อมต่อเอง
+// เส้นทางของตัวกลาง (/config, /codes, /sync, /status) ประกาศเป็นสาธารณะใน app.ts และตรวจรหัสเชื่อมต่อเอง
 export const sapStockRouter = Router().allow("Admin", "Manager", "Staff");
+
+// GET /config — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง)
+sapStockRouter.get("/config", async (req, res) => {
+  if (!(await requireConnector(req, res))) return;
+  res.json({ settings: await readKey<SapSettings>(SETTINGS_KEY) });
+});
+
+// POST /status — ตัวกลางรายงานผลการทำงานครั้งล่าสุด (สำเร็จหรือไม่ เพราะอะไร)
+sapStockRouter.post("/status", async (req, res) => {
+  if (!(await requireConnector(req, res))) return;
+  const b = req.body ?? {};
+  const status: ConnectorStatus = {
+    at: new Date().toISOString(), ok: b.ok === true, command: text(b.command, 20), message: text(b.message, 1000),
+    version: text(b.version, 20), sqlVersion: text(b.sqlVersion, 10), config: readSettings(b.config),
+  };
+  await writeKey(STATUS_KEY, status);
+  res.json({ success: true });
+});
 
 // GET /codes — รหัสพัสดุทั้งหมดใน E-MET (ตัวกลางใช้ถามยอดของรหัสที่ SAP เหลือ 0 ด้วย)
 sapStockRouter.get("/codes", async (req, res) => {
@@ -87,7 +141,6 @@ sapStockRouter.get("/codes", async (req, res) => {
 sapStockRouter.post("/sync", async (req, res) => {
   if (!(await requireConnector(req, res))) return;
   const b = req.body ?? {};
-  const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   const company = text(b.company, 100);
   const warehouse = text(b.warehouse, 20);
   const readAt = new Date(b.readAt);
@@ -113,16 +166,46 @@ sapStockRouter.post("/sync", async (req, res) => {
 
 // GET / — ยอด SAP ล่าสุด + ยอดใน E-MET (หน้าเว็บจับคู่และคำนวณส่วนต่างเอง)
 sapStockRouter.get("/", async (_req, res) => {
-  const [snapshot, connector, inventory] = await Promise.all([
+  const [snapshot, inventory] = await Promise.all([
     readKey<Snapshot>(STOCK_KEY),
-    readKey<ConnectorInfo>(CONNECTOR_KEY),
     allInventory("id,code,name,unit,quantity,category"),
   ]);
+  res.json({ snapshot, inventory });
+});
+
+// GET /settings — ค่าการเชื่อมต่อ รหัสเชื่อมต่อ (เฉพาะ 4 ตัวท้าย) และสถานะล่าสุดของตัวกลาง
+sapStockRouter.get("/settings", async (req, res) => {
+  if (!requireRole(req, res, ["Admin"])) return;
+  const [settings, connector, status, stock] = await Promise.all([
+    readKey<SapSettings>(SETTINGS_KEY),
+    readKey<ConnectorInfo>(CONNECTOR_KEY),
+    readKey<ConnectorStatus>(STATUS_KEY),
+    db.from("app_settings").select("readAt:value->>readAt").eq("key", STOCK_KEY).maybeSingle(),
+  ]);
+  if (stock.error) throw new Error(stock.error.message);
   res.json({
-    snapshot,
-    inventory,
+    settings, status,
     connector: connector ? { hint: connector.hint, createdAt: connector.createdAt, createdBy: connector.createdBy } : null,
+    stockReadAt: (stock.data as any)?.readAt ?? null,
   });
+});
+
+// PUT /settings — บันทึกค่าการเชื่อมต่อ (ตัวกลางใช้ค่าใหม่ในรอบถัดไป)
+sapStockRouter.put("/settings", async (req, res) => {
+  if (!requireRole(req, res, ["Admin"])) return;
+  const next = readSettings(req.body);
+  if (!next.dbServer || !next.sldServer || !next.company || !next.user || !next.warehouse)
+    return res.status(400).json({ error: "กรอกข้อมูลการเชื่อมต่อให้ครบทุกช่อง" });
+  if (!Number.isInteger(next.intervalMinutes) || next.intervalMinutes < 5 || next.intervalMinutes > 1440)
+    return res.status(400).json({ error: "รอบการดึงยอดต้องอยู่ระหว่าง 5 ถึง 1440 นาที" });
+  const before = (await readKey<SapSettings>(SETTINGS_KEY)) ?? ({} as Partial<SapSettings>);
+  await writeKey(SETTINGS_KEY, next);
+  const changed = (Object.keys(next) as (keyof SapSettings)[]).filter((k) => next[k] !== before[k]);
+  logAudit({
+    action: "SAP_SETTINGS_UPDATE", entityType: "settings", entityId: SETTINGS_KEY,
+    detail: changed.length ? `แก้ไขการเชื่อมต่อ SAP: ${changed.join(", ")}` : "บันทึก (ไม่มีการเปลี่ยนแปลง)",
+  });
+  res.json({ success: true, settings: next });
 });
 
 // POST /token — สร้างรหัสเชื่อมต่อใหม่ (รหัสเดิมใช้ไม่ได้ทันที) แสดงให้เห็นครั้งเดียว

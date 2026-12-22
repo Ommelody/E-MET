@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Copy, FileSpreadsheet, Info, KeyRound, Plug, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Info, Plug, RefreshCw, Search } from "lucide-react";
 import * as XLSX from "xlsx";
 import { sapStockApi, type SapStock as SapStockData } from "../lib/api";
 import { fmtDateTime, fmtNumber, todayISO } from "../lib/format";
-import { Badge, Button, Card, CardList, EmptyState, inputClass, ListCard, Modal, PageHeader, Spinner, TableWrap, useToast } from "../ui";
+import { Badge, Button, Card, CardList, EmptyState, inputClass, ListCard, PageHeader, Spinner, TableWrap } from "../ui";
 import type { User } from "../types";
 
 type RowStatus = "diff" | "match" | "notInSap" | "sapOnly";
@@ -62,16 +62,12 @@ function compare(data: SapStockData): Row[] {
   return rows.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || a.code.localeCompare(b.code));
 }
 
-export default function SapStock({ user }: { user: User }) {
-  const toast = useToast();
+export default function SapStock({ user, onOpenSettings }: { user: User; onOpenSettings: () => void }) {
   const [data, setData] = useState<SapStockData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<RowStatus | "all">("diff");
   const [query, setQuery] = useState("");
-  const [connOpen, setConnOpen] = useState(false);
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -113,30 +109,6 @@ export default function SapStock({ user }: { user: User }) {
     XLSX.writeFile(wb, `THAMC_SAP_Compare_${todayISO()}.xlsx`);
   };
 
-  const createToken = async () => {
-    if (data?.connector && !window.confirm("สร้างรหัสใหม่แล้วรหัสเดิมจะใช้ไม่ได้ทันที ต้องการทำต่อหรือไม่")) return;
-    setBusy(true);
-    try {
-      setToken((await sapStockApi.createToken()).token);
-      await load();
-    } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
-    finally { setBusy(false); }
-  };
-  const revokeToken = async () => {
-    if (!window.confirm("ยกเลิกรหัสเชื่อมต่อแล้ว โปรแกรมตัวกลางจะส่งยอดเข้ามาไม่ได้อีก ต้องการทำต่อหรือไม่")) return;
-    setBusy(true);
-    try {
-      await sapStockApi.revokeToken();
-      setToken("");
-      await load();
-      toast.push({ type: "success", msg: "ยกเลิกรหัสเชื่อมต่อแล้ว" });
-    } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
-    finally { setBusy(false); }
-  };
-  const copyToken = () => navigator.clipboard.writeText(token)
-    .then(() => toast.push({ type: "success", msg: "คัดลอกแล้ว" }))
-    .catch(() => toast.push({ type: "error", msg: "คัดลอกไม่ได้ กรุณาเลือกข้อความแล้วคัดลอกเอง" }));
-
   const unitText = (r: Row) => (r.unitDiffers ? `${r.emetUnit} / ${r.sapUnit}` : r.emetUnit || r.sapUnit);
   const diffText = (r: Row) => r.status === "diff" ? <b className={r.diff > 0 ? "text-emerald-600" : "text-rose-600"}>{signed(r.diff)}</b> : r.status === "match" ? "0" : "–";
   const qty = (n: number | null) => (n == null ? "–" : fmtNumber(n));
@@ -154,7 +126,7 @@ export default function SapStock({ user }: { user: User }) {
         subtitle="ยอดคงเหลือที่อ่านจาก SAP เทียบกับยอดในระบบ — ดูอย่างเดียว ไม่เปลี่ยนยอดในระบบและไม่เขียนกลับไปที่ SAP"
         action={
           <div className="flex flex-wrap gap-2">
-            {user.role === "Admin" && <Button size="sm" variant="outline" onClick={() => { setToken(""); setConnOpen(true); }}><Plug className="h-3.5 w-3.5" />การเชื่อมต่อ</Button>}
+            {user.role === "Admin" && <Button size="sm" variant="outline" onClick={onOpenSettings}><Plug className="h-3.5 w-3.5" />ตั้งค่าเชื่อมต่อ</Button>}
             <Button size="sm" variant="outline" onClick={load} disabled={loading}><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />โหลดใหม่</Button>
           </div>
         }
@@ -164,7 +136,7 @@ export default function SapStock({ user }: { user: User }) {
         <Card>{error ? <EmptyState icon={<AlertTriangle className="h-6 w-6" />} title="โหลดข้อมูลไม่สำเร็จ" hint={error} /> : <Spinner label="กำลังโหลด…" />}</Card>
       ) : !snap ? (
         <Card><EmptyState icon={<Plug className="h-6 w-6" />} title="ยังไม่ได้รับยอดจาก SAP"
-          hint={user.role === "Admin" ? "กด “การเชื่อมต่อ” เพื่อสร้างรหัส แล้วติดตั้งโปรแกรมตัวกลางบนเครื่อง Windows ที่ต่อ SAP ได้" : "กรุณาติดต่อผู้ดูแลระบบให้ตั้งค่าการเชื่อมต่อ"} /></Card>
+          hint={user.role === "Admin" ? "กด “ตั้งค่าเชื่อมต่อ” เพื่อสร้างรหัส แล้วติดตั้งโปรแกรมตัวกลางบนเครื่อง Windows ที่ต่อ SAP ได้" : "กรุณาติดต่อผู้ดูแลระบบให้ตั้งค่าการเชื่อมต่อ"} /></Card>
       ) : (
         <>
           <div className={`mb-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-xs ${stale ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-white text-slate-600"}`}>
@@ -246,28 +218,6 @@ export default function SapStock({ user }: { user: User }) {
           </Card>
         </>
       )}
-
-      <Modal open={connOpen} onClose={() => !busy && setConnOpen(false)} title="การเชื่อมต่อ SAP">
-        <div className="space-y-3 text-sm text-slate-700">
-          <p className="m-0 text-xs text-slate-500">โปรแกรมตัวกลางบนเครื่อง Windows ใช้รหัสนี้ส่งยอดเข้ามาที่ฐาน <b>{user.env === "demo" ? "Demo" : "Production"}</b> เท่านั้น รหัสของแต่ละฐานใช้แทนกันไม่ได้</p>
-          {data?.connector ? (
-            <div className="rounded-xl bg-slate-50 p-3 text-xs">รหัสที่ใช้อยู่ <b className="font-mono">{data.connector.hint}</b><br />สร้างโดย {data.connector.createdBy} เมื่อ {fmtDateTime(data.connector.createdAt)}</div>
-          ) : (
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">ยังไม่มีรหัสเชื่อมต่อ</div>
-          )}
-          {token && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-              <div className="mb-1.5 text-xs font-semibold text-emerald-800">คัดลอกรหัสนี้ไปใส่ตอนตั้งค่าโปรแกรมตัวกลาง — จะแสดงครั้งนี้ครั้งเดียว</div>
-              <div className="break-all rounded-lg bg-white p-2 font-mono text-xs">{token}</div>
-              <Button size="sm" variant="outline" className="mt-2" onClick={copyToken}><Copy className="h-3.5 w-3.5" />คัดลอก</Button>
-            </div>
-          )}
-          <div className="flex flex-wrap justify-end gap-2 pt-1">
-            {data?.connector && <Button variant="outline" onClick={revokeToken} disabled={busy}>ยกเลิกรหัส</Button>}
-            <Button onClick={createToken} disabled={busy}><KeyRound className="h-4 w-4" />{data?.connector ? "สร้างรหัสใหม่" : "สร้างรหัสเชื่อมต่อ"}</Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }
