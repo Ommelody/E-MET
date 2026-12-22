@@ -109,6 +109,19 @@ export const stockCountApi = {
   apply: (body: any) => request<any>("/stock-count/apply", { method: "POST", body: JSON.stringify(body) }),
 };
 
+/** ยอดคงเหลือจาก SAP — แถว: [รหัส, ชื่อ, หน่วย, คงเหลือ, จองแล้ว, กำลังสั่งซื้อ] */
+export type SapRow = [string, string, string, number, number, number];
+export interface SapStock {
+  snapshot: { company: string; companyName: string; warehouse: string; readAt: string; receivedAt: string; items: SapRow[] } | null;
+  inventory: { id: number; code: string; name: string; unit: string | null; quantity: number; category: string | null }[];
+  connector: { hint: string; createdAt: string; createdBy: string } | null;
+}
+export const sapStockApi = {
+  get: () => request<SapStock>("/sap-stock"),
+  createToken: () => request<{ token: string }>("/sap-stock/token", { method: "POST" }),
+  revokeToken: () => request<{ success: boolean }>("/sap-stock/token", { method: "DELETE" }),
+};
+
 export const movementApi = {
   search: (query: string) => request<any>(`/movement${qs({ query })}`),
 };
