@@ -6,7 +6,10 @@
   python emet_sap_connector.py setup      เก็บรหัสผ่าน SAP และรหัสเชื่อมต่อ E-MET แบบเข้ารหัส
   python emet_sap_connector.py test       ทดสอบเชื่อมต่อ แสดงตัวอย่างยอด ไม่ส่งข้อมูล
   python emet_sap_connector.py sync       อ่านยอดแล้วส่งเข้า E-MET หนึ่งครั้ง
-  python emet_sap_connector.py schedule   ตั้งให้ Windows รัน sync ตามรอบ
+  python emet_sap_connector.py schedule   ตั้งให้ Windows ดึงยอดเองตามรอบ
+  python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบแล้ว (Windows เรียกให้เอง)
+
+ค่าการเชื่อมต่อ SAP ใช้จาก E-MET (ตั้งค่าระบบ > เชื่อมต่อ SAP) ถ้ายังไม่ได้บันทึกที่นั่นจะใช้จาก config.ini
 """
 import configparser
 import getpass
@@ -16,6 +19,7 @@ import logging.handlers
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,10 +29,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "config.ini"
 SECRETS_FILE = HERE / "secrets.dat"  # เข้ารหัสด้วย Windows DPAPI เปิดได้เฉพาะบัญชี Windows ที่รัน setup
-STATE_FILE = HERE / "state.json"  # จำประเภท SQL Server ที่ต่อสำเร็จ
-REJECTED_FILE = HERE / "login_rejected.txt"  # มีไฟล์นี้ = SAP ปฏิเสธการเข้าสู่ระบบ sync จะไม่ลองซ้ำ
+STATE_FILE = HERE / "state.json"  # จำรุ่น SQL Server ที่ต่อสำเร็จ และเวลาที่ดึงยอดครั้งล่าสุด
+REJECTED_FILE = HERE / "login_rejected.txt"  # ค่าที่ SAP ปฏิเสธการเข้าสู่ระบบ  sync จะไม่ลองค่านี้ซ้ำ
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
+VERSION = "1.1"
+TICK_MINUTES = 5  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
 
 # SAPbobsCOM.BoDataServerTypes
 DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
@@ -43,41 +49,84 @@ log = logging.getLogger("emet-sap")
 class ConnectorError(Exception):
     """ข้อผิดพลาดที่อธิบายให้ผู้ใช้เข้าใจได้"""
 
+    http_status = None  # รหัสตอบกลับของ E-MET ถ้ามี
+
+
+class NotDue(Exception):
+    """auto ถูกเรียกก่อนถึงรอบ"""
+
 
 # ── ค่าตั้งต้น ────────────────────────────────────────────────
+# ชื่อค่าใน config.ini -> ชื่อค่าใน E-MET
+SAP_KEYS = {
+    "db_server": "dbServer", "sld_server": "sldServer", "company": "company", "user": "user",
+    "warehouse": "warehouse", "sql_version": "sqlVersion", "interval_minutes": "intervalMinutes",
+}
+# รหัสผ่าน SAP ถูกส่งไปที่ค่าเหล่านี้ จึงเปลี่ยนจาก E-MET อย่างเดียวไม่ได้ ต้องยืนยันด้วย setup ในเครื่องนี้
+TARGET_KEYS = ("db_server", "sld_server", "user")
+
+
 def load_config():
+    """ค่าใน config.ini  หัวข้อ [sap] เว้นว่างได้ถ้าตั้งใน E-MET แล้ว"""
     if not CONFIG_FILE.exists():
         raise ConnectorError("ไม่พบ config.ini  ให้คัดลอก config.example.ini เป็น config.ini แล้วแก้ค่า")
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(CONFIG_FILE, encoding="utf-8-sig")
-    cfg = {}
-    for section, key in [
-        ("sap", "db_server"), ("sap", "sld_server"), ("sap", "company"), ("sap", "user"),
-        ("sap", "warehouse"), ("emet", "url"), ("emet", "environment"),
-    ]:
-        cfg[key] = parser.get(section, key, fallback="").strip()
-        if not cfg[key]:
-            raise ConnectorError(f"config.ini ยังไม่ได้กรอก {key} ในหัวข้อ [{section}]")
-    cfg["sql_version"] = parser.get("sap", "sql_version", fallback="auto").strip().lower()
-    if cfg["sql_version"] != "auto" and cfg["sql_version"] not in map(str, DB_TYPES):
-        raise ConnectorError(f"sql_version ต้องเป็น auto หรือ {', '.join(map(str, DB_TYPES))}")
+    cfg = {key: parser.get("sap", key, fallback="").strip() for key in SAP_KEYS if key != "interval_minutes"}
+    cfg["sql_version"] = cfg["sql_version"].lower() or "auto"
+    cfg["interval_minutes"] = parser.get("emet", "interval_minutes", fallback="30").strip()
+    cfg["url"] = parser.get("emet", "url", fallback="").strip().rstrip("/")
+    cfg["environment"] = parser.get("emet", "environment", fallback="").strip()
     if cfg["environment"] not in ("demo", "production"):
-        raise ConnectorError("environment ต้องเป็น demo หรือ production")
+        raise ConnectorError("environment ใน config.ini ต้องเป็น demo หรือ production")
     url = urllib.parse.urlsplit(cfg["url"])
     if url.scheme != "https" and url.hostname not in ("localhost", "127.0.0.1"):
-        raise ConnectorError("url ของ E-MET ต้องขึ้นต้นด้วย https://")
-    cfg["url"] = cfg["url"].rstrip("/")
-    try:
-        cfg["interval"] = parser.getint("emet", "interval_minutes", fallback=30)
-    except ValueError:
-        raise ConnectorError("interval_minutes ต้องเป็นตัวเลข") from None
-    if not 5 <= cfg["interval"] <= 1439:
-        raise ConnectorError("interval_minutes ต้องอยู่ระหว่าง 5 ถึง 1439")
+        raise ConnectorError("url ของ E-MET ใน config.ini ต้องขึ้นต้นด้วย https://")
     return cfg
 
 
+def apply_emet_settings(cfg, token):
+    """ใช้ค่าที่บันทึกใน E-MET แทน config.ini (ถ้ามี) แล้วตรวจว่าครบและถูกต้อง"""
+    try:
+        settings = call_emet(cfg, token, "GET", "/config")["settings"]
+    except ConnectorError as e:
+        if e.http_status != 404:  # 404 = E-MET รุ่นที่ยังไม่มีแท็บตั้งค่า
+            raise
+        settings = None
+    if settings:
+        cfg = {**cfg, **{key: settings[name] for key, name in SAP_KEYS.items()}}
+    source = "E-MET (ตั้งค่าระบบ > เชื่อมต่อ SAP)" if settings else "config.ini"
+    missing = [key for key in SAP_KEYS if not cfg[key]]
+    if missing:
+        raise ConnectorError(f"ยังไม่ได้กรอก {', '.join(missing)} ใน {source}")
+    if cfg["sql_version"] != "auto" and cfg["sql_version"] not in map(str, DB_TYPES):
+        raise ConnectorError(f"sql_version ต้องเป็น auto หรือ {', '.join(map(str, DB_TYPES))}")
+    try:
+        cfg["interval_minutes"] = int(cfg["interval_minutes"])
+    except ValueError:
+        raise ConnectorError("interval_minutes ต้องเป็นตัวเลข") from None
+    if not 5 <= cfg["interval_minutes"] <= 1440:
+        raise ConnectorError("interval_minutes ต้องอยู่ระหว่าง 5 ถึง 1440")
+    return cfg
+
+
+def target_of(cfg):
+    return [cfg[key].strip().lower() for key in TARGET_KEYS]
+
+
+def load_state():
+    return json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
+
+
+def update_state(**changes):
+    STATE_FILE.write_text(json.dumps({**load_state(), **changes}), encoding="utf-8")
+
+
 def load_secrets():
-    """ลำดับ: ตัวแปรแวดล้อม SAP_PASSWORD / EMET_TOKEN แล้วจึงค่าที่เก็บจาก setup"""
+    """คืน (รหัสผ่าน SAP, รหัสเชื่อมต่อ E-MET, เซิร์ฟเวอร์และผู้ใช้ที่ยืนยันไว้ตอน setup)
+
+    ตัวแปรแวดล้อม SAP_PASSWORD / EMET_TOKEN ใช้แทนค่าที่เก็บจาก setup ได้
+    """
     saved = {}
     if SECRETS_FILE.exists():
         import win32crypt
@@ -86,7 +135,11 @@ def load_secrets():
             saved = json.loads(win32crypt.CryptUnprotectData(SECRETS_FILE.read_bytes(), None, None, None, 0)[1])
         except Exception as e:
             raise ConnectorError("เปิด secrets.dat ไม่ได้  ต้องใช้บัญชี Windows เดียวกับตอนรัน setup หรือรัน setup ใหม่") from e
-    return os.environ.get("SAP_PASSWORD") or saved.get("sap_password"), os.environ.get("EMET_TOKEN") or saved.get("emet_token")
+    return (
+        os.environ.get("SAP_PASSWORD") or saved.get("sap_password"),
+        os.environ.get("EMET_TOKEN") or saved.get("emet_token"),
+        saved.get("target"),
+    )
 
 
 def check_token(cfg, token):
@@ -98,6 +151,10 @@ def check_token(cfg, token):
 
 
 # ── SAP ───────────────────────────────────────────────────────
+def login_key(cfg):
+    return " | ".join([*target_of(cfg), cfg["company"].lower()])
+
+
 def connect_sap(cfg, password):
     """คืน (company, รุ่น SQL Server ที่ต่อได้)"""
     import win32com.client
@@ -107,10 +164,8 @@ def connect_sap(cfg, password):
     if cfg["sql_version"] != "auto":
         versions = [int(cfg["sql_version"])]
     else:
-        remembered = None
-        if STATE_FILE.exists():
-            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            remembered = state["sql_version"] if state.get("db_server") == cfg["db_server"] else None
+        state = load_state()
+        remembered = state.get("sql_version") if state.get("db_server") == cfg["db_server"] else None
         versions = [remembered] if remembered else list(DB_TYPES)
 
     errors = []
@@ -125,17 +180,17 @@ def connect_sap(cfg, password):
         company.Password = password
         company.UseTrusted = False
         if company.Connect() == 0:
-            STATE_FILE.write_text(json.dumps({"db_server": cfg["db_server"], "sql_version": version}), encoding="utf-8")
+            update_state(db_server=cfg["db_server"], sql_version=version)
             REJECTED_FILE.unlink(missing_ok=True)
             return company, version
         code = company.GetLastErrorCode()
         message = f"{code} {company.GetLastErrorDescription()}"
         # ลองรุ่นอื่นต่อเท่ากับใส่รหัสผิดซ้ำ บัญชี SAP อาจถูกล็อก จึงหยุดทันที
         if code in LOGIN_REJECTED_CODES or any(w in message.lower() for w in ("password", "locked", "credential")):
-            REJECTED_FILE.write_text(message, encoding="utf-8")
+            REJECTED_FILE.write_text(login_key(cfg), encoding="utf-8")
             raise ConnectorError(
                 f"SAP ไม่ยอมให้ผู้ใช้ {cfg['user']} เข้าสู่ระบบบริษัท {cfg['company']} ({message})\n"
-                "  หยุดลองแล้วเพื่อไม่ให้บัญชีถูกล็อก และ sync ตามรอบจะไม่ลองซ้ำจนกว่าจะรัน setup ใหม่หรือ test ผ่าน\n"
+                "  หยุดลองแล้วเพื่อไม่ให้บัญชีถูกล็อก และ sync ตามรอบจะไม่ลองซ้ำจนกว่าจะแก้ค่า รัน setup ใหม่ หรือ test ผ่าน\n"
                 "  ตรวจว่า: เข้า SAP Business One ด้วยผู้ใช้ รหัสผ่าน และบริษัทเดียวกันนี้ได้ และบัญชีไม่ถูกล็อก"
             )
         errors.append(f"SQL Server {version}: {message}")
@@ -181,7 +236,7 @@ def call_emet(cfg, token, method, path, body=None):
         headers={
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
-            "User-Agent": "EMET-SAP-Connector/1.0",
+            "User-Agent": f"EMET-SAP-Connector/{VERSION}",
             "X-Emet-Env": cfg["environment"],
         },
     )
@@ -193,7 +248,9 @@ def call_emet(cfg, token, method, path, body=None):
             message = json.load(e)["error"]
         except Exception:
             message = e.reason
-        raise ConnectorError(f"E-MET ตอบกลับ {e.code}: {message}") from e
+        error = ConnectorError(f"E-MET ตอบกลับ {e.code}: {message}")
+        error.http_status = e.code
+        raise error from e
     except urllib.error.URLError as e:
         raise ConnectorError(f"ติดต่อ E-MET ไม่ได้: {e.reason}") from e
     except (TimeoutError, json.JSONDecodeError) as e:
@@ -201,24 +258,62 @@ def call_emet(cfg, token, method, path, body=None):
 
 
 # ── คำสั่ง ────────────────────────────────────────────────────
+# ค่าของการรันครั้งนี้ ใช้รายงานผลกลับ E-MET  มีเมื่อรู้ค่าการเชื่อมต่อแล้ว
+current = {}
+
+
+def prepare():
+    """คืน (cfg, รหัสผ่าน SAP, token) ที่พร้อมใช้"""
+    cfg = load_config()
+    password, token, confirmed = load_secrets()
+    check_token(cfg, token)
+    # secrets.dat รุ่นแรกไม่ได้เก็บเซิร์ฟเวอร์ไว้ ใช้ค่าใน config.ini เครื่องนี้แทน
+    confirmed = confirmed or target_of(cfg)
+    current.update(cfg=cfg, token=token)
+    cfg = current["cfg"] = apply_emet_settings(cfg, token)
+    if target_of(cfg) != confirmed:
+        raise ConnectorError(
+            f"เซิร์ฟเวอร์หรือผู้ใช้ SAP ไม่ตรงกับที่ยืนยันไว้ในเครื่องนี้ ({cfg['db_server']}, {cfg['sld_server']}, {cfg['user']})\n"
+            "  ถ้าตั้งใจเปลี่ยน ให้รัน setup ใหม่บนเครื่องนี้"
+        )
+    return cfg, password, token
+
+
+def report(command, ok, message):
+    """แจ้งผลให้เห็นในแท็บเชื่อมต่อ SAP  แจ้งไม่ได้ก็ไม่ถือว่างานล้มเหลว"""
+    if "cfg" not in current:
+        return
+    cfg = current["cfg"]
+    try:
+        call_emet(cfg, current["token"], "POST", "/status", {
+            "ok": ok, "command": command, "message": message, "version": VERSION,
+            "sqlVersion": str(load_state().get("sql_version", "")),
+            "config": {name: cfg[key] for key, name in SAP_KEYS.items()},
+        })
+    except ConnectorError as e:
+        log.info("แจ้งสถานะกลับ E-MET ไม่ได้ (%s)", e)
+
+
 def cmd_setup():
     import win32crypt
 
     cfg = load_config()
-    password = getpass.getpass(f"รหัสผ่าน SAP ของ {cfg['user']} (ไม่แสดงบนจอ): ")
     token = getpass.getpass("รหัสเชื่อมต่อ E-MET (วางด้วยคลิกขวา ไม่แสดงบนจอ): ").strip()
+    check_token(cfg, token)
+    cfg = apply_emet_settings(cfg, token)
+    log.info("ฐานข้อมูล SAP: %s  SLD: %s  บริษัท: %s", cfg["db_server"], cfg["sld_server"], cfg["company"])
+    log.info("รหัสผ่านจะถูกส่งไปที่เซิร์ฟเวอร์นี้ ถ้าไม่ถูกต้องให้กด Ctrl+C")
+    password = getpass.getpass(f"รหัสผ่าน SAP ของ {cfg['user']} (ไม่แสดงบนจอ): ")
     if not password:
         raise ConnectorError("ไม่ได้กรอกรหัสผ่าน SAP")
-    check_token(cfg, token)
-    data = json.dumps({"sap_password": password, "emet_token": token}).encode("utf-8")
+    data = json.dumps({"sap_password": password, "emet_token": token, "target": target_of(cfg)}).encode("utf-8")
     SECRETS_FILE.write_bytes(win32crypt.CryptProtectData(data, TASK_NAME, None, None, None, 0))
     REJECTED_FILE.unlink(missing_ok=True)
     log.info("เก็บรหัสแบบเข้ารหัสไว้ที่ %s แล้ว  ต่อไปให้รัน test", SECRETS_FILE.name)
 
 
 def cmd_test():
-    cfg = load_config()
-    password, token = load_secrets()
+    cfg, password, token = prepare()
     company, version = connect_sap(cfg, password)
     try:
         log.info("ต่อ SAP ได้  บริษัท: %s  ฐาน: %s  SQL Server %s", company.CompanyName, company.CompanyDB, version)
@@ -228,20 +323,32 @@ def cmd_test():
     log.info("คลัง %s มีพัสดุที่มียอดคงเหลือ %d รายการ  ตัวอย่าง:", cfg["warehouse"], len(rows))
     for code, name, unit, on_hand, _, _ in rows[:10]:
         log.info("  %s  %s  %g %s", code, name, on_hand, unit)
-    check_token(cfg, token)
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     known = {c.strip().upper() for c in codes}
     log.info("ต่อ E-MET ฐาน %s ได้  มีพัสดุ %d รายการ  รหัสตรงกับ SAP %d รายการ",
              cfg["environment"], len(codes), sum(r[0].upper() in known for r in rows))
-    log.info("ทดสอบผ่าน ยังไม่ได้ส่งยอดเข้า E-MET")
+    return f"ทดสอบผ่าน คลัง {cfg['warehouse']} ใน {cfg['company']} มีพัสดุที่มียอด {len(rows)} รายการ (ยังไม่ได้ส่งยอดเข้า E-MET)"
 
 
 def cmd_sync():
-    cfg = load_config()
-    password, token = load_secrets()
-    check_token(cfg, token)
-    if REJECTED_FILE.exists():
-        raise ConnectorError("ข้ามรอบนี้ เพราะ SAP ปฏิเสธการเข้าสู่ระบบครั้งก่อน  แก้รหัสผ่านด้วย setup หรือรัน test ให้ผ่านก่อน")
+    return sync_stock(*prepare())
+
+
+def cmd_auto():
+    cfg, password, token = prepare()
+    # เผื่อ 1 นาที เพราะ Windows เรียกไม่ตรงวินาที
+    if time.time() - load_state().get("last_auto", 0) < (cfg["interval_minutes"] - 1) * 60:
+        raise NotDue
+    update_state(last_auto=time.time())
+    return sync_stock(cfg, password, token)
+
+
+def sync_stock(cfg, password, token):
+    if REJECTED_FILE.exists() and REJECTED_FILE.read_text(encoding="utf-8") == login_key(cfg):
+        raise ConnectorError(
+            f"ไม่ได้ดึงยอด เพราะ SAP ปฏิเสธการเข้าสู่ระบบของ {cfg['user']} ที่ {cfg['company']} ครั้งก่อน\n"
+            "  แก้ค่าการเชื่อมต่อ รัน setup ใหม่ หรือรัน test ให้ผ่านก่อน"
+        )
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     company, _ = connect_sap(cfg, password)
     try:
@@ -251,29 +358,31 @@ def cmd_sync():
     finally:
         company.Disconnect()
     if not rows:
-        raise ConnectorError(f"ไม่พบพัสดุในคลัง {cfg['warehouse']}  ตรวจรหัสคลังใน config.ini")
+        raise ConnectorError(f"ไม่พบพัสดุในคลัง {cfg['warehouse']}  ตรวจรหัสคลัง")
     result = call_emet(cfg, token, "POST", "/sync",
                        {**source, "warehouse": cfg["warehouse"], "readAt": read_at, "items": rows})
-    log.info("ส่งยอดคลัง %s จาก %s เข้า E-MET ฐาน %s แล้ว %d รายการ",
-             cfg["warehouse"], source["company"], cfg["environment"], result["count"])
+    return f"ส่งยอดคลัง {cfg['warehouse']} จาก {source['company']} เข้า E-MET ฐาน {cfg['environment']} แล้ว {result['count']} รายการ"
 
 
 def cmd_schedule():
-    cfg = load_config()
+    cfg, _, _ = prepare()
     # pythonw.exe ไม่เปิดหน้าต่างดำทุกครั้งที่รัน
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     python = pythonw if pythonw.exists() else Path(sys.executable)
     done = subprocess.run([
-        "schtasks", "/Create", "/F", "/TN", TASK_NAME, "/SC", "MINUTE", "/MO", str(cfg["interval"]),
-        "/TR", f'"{python}" "{Path(__file__).resolve()}" sync',
+        "schtasks", "/Create", "/F", "/TN", TASK_NAME, "/SC", "MINUTE", "/MO", str(TICK_MINUTES),
+        "/TR", f'"{python}" "{Path(__file__).resolve()}" auto',
     ])
     if done.returncode:
         raise ConnectorError("ตั้งเวลาไม่สำเร็จ  ดูข้อความจาก Windows ด้านบน")
-    log.info("ตั้งให้รันทุก %d นาทีแล้ว ในชื่อ \"%s\"  ผลแต่ละครั้งดูได้ใน %s", cfg["interval"], TASK_NAME, LOG_FILE.name)
+    log.info("ตั้งเวลาในชื่อ \"%s\" แล้ว  ดึงยอดทุก %d นาที  เปลี่ยนรอบได้ใน E-MET โดยไม่ต้องรันคำสั่งนี้ซ้ำ",
+             TASK_NAME, cfg["interval_minutes"])
 
 
 def main():
-    commands = {"setup": cmd_setup, "test": cmd_test, "sync": cmd_sync, "schedule": cmd_schedule}
+    # คำสั่งที่รายงานผลกลับ E-MET
+    jobs = {"test": cmd_test, "sync": cmd_sync, "auto": cmd_auto}
+    commands = {"setup": cmd_setup, **jobs, "schedule": cmd_schedule}
     log.setLevel(logging.INFO)
     file_handler = logging.handlers.RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
@@ -285,15 +394,26 @@ def main():
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         log.error("ใช้: python %s [%s]", Path(__file__).name, " | ".join(commands))
         return 2
+    command = sys.argv[1]
     try:
-        commands[sys.argv[1]]()
+        message = commands[command]()
+        if command in jobs:
+            log.info("%s", message)
+            report(command, True, message)
+        return 0
+    except NotDue:
         return 0
     except ConnectorError as e:
-        log.error("%s", e)
+        error = str(e)
+        log.error("%s", error)
     except ImportError as e:
-        log.error("ขาดไลบรารี pywin32 (%s)  ให้รัน: python -m pip install pywin32", e)
-    except Exception:
+        error = f"ขาดไลบรารี pywin32 ({e})  ให้รัน: python -m pip install pywin32"
+        log.error("%s", error)
+    except Exception as e:
+        error = f"เกิดข้อผิดพลาดที่ไม่คาดไว้: {e}"
         log.exception("เกิดข้อผิดพลาดที่ไม่คาดไว้")
+    if command in jobs:
+        report(command, False, error)
     return 1
 
 

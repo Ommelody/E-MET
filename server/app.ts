@@ -46,6 +46,8 @@ export const app = new App()
     "GET /api/auth/departments",
     "GET /api/auth/environments",
     // โปรแกรมตัวกลาง SAP — ไม่มี session แต่ตรวจรหัสเชื่อมต่อเองทุกครั้ง (ดู modules/sapStock.ts)
+    "GET /api/sap-stock/config",
+    "POST /api/sap-stock/status",
     "GET /api/sap-stock/codes",
     "POST /api/sap-stock/sync",
   )
