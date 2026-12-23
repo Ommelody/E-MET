@@ -2,6 +2,7 @@ import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
 import { bkkStartISO, bkkEndISO } from "../lib/bkkTime";
+import { issueFileInfo } from "./sapIssues";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
 export const reportsRouter = Router().allow("Admin", "Manager", "Staff");
@@ -295,24 +296,29 @@ reportsRouter.get("/categories", async (_req, res) => {
 });
 
 // ── Good Issue SAP — สรุปเฉพาะไอเท็มที่จ่ายออก ตามหมวดวัสดุ ─────
-// คืน rows ตามโครงสร้างเทมเพลต SAP (A–N)
+// คืน rows ตามโครงสร้างเทมเพลต SAP (A–N)  ไม่รวมรายการที่ส่งเข้า SAP รายใบหรือบันทึกเองไปแล้ว (excluded = จำนวนที่ไม่รวม)
+// waitingTxns = รายการในไฟล์นี้ที่ยังรอส่งรายใบอยู่ ถ้าบันทึกด้วยไฟล์ต้องเอาออกจากรายการรอส่ง ไม่งั้นสต๊อก SAP ถูกตัดสองครั้ง
 reportsRouter.get("/goodIssueSAP", async (req, res) => {
   try {
     const f = req.query as any;
     const WHSE = "17OSS";
 
     // 1) transaction logs ประเภทจ่ายออก (Requisition Issue) ในช่วงเวลา
-    const logs = await fetchAll(
+    const [allLogs, sap] = await Promise.all([fetchAll(
       "transaction_logs",
-      "timestamp,type,reference_no,item_id,item_code,item_name,quantity_change,unit,unit_price",
+      "transaction_id,timestamp,type,reference_no,item_id,item_code,item_name,quantity_change,unit,unit_price",
       (q) => {
-        let x = q.eq("type", "Requisition Issue");
+        let x = q.eq("type", "Requisition Issue").order("transaction_id");
         if (f.startDate) x = x.gte("timestamp", bkkStartISO(f.startDate));
         if (f.endDate) x = x.lte("timestamp", bkkEndISO(f.endDate));
         return x;
       }
-    );
-    if (logs.length === 0) return res.json({ rows: [] });
+    ), issueFileInfo(f.startDate ? bkkStartISO(f.startDate) : undefined)]);
+    const logs = allLogs.filter((l: any) => !sap.handled.has(l.transaction_id));
+    const excluded = allLogs.length - logs.length;
+    const waitingFrom = sap.startDate ? Date.parse(bkkStartISO(sap.startDate)) : Infinity;
+    const waitingTxns: string[] = [];
+    if (logs.length === 0) return res.json({ rows: [], excluded, waitingTxns });
 
     // 2) inventory (code/name/category/unit/price/location)
     const invMap = await buildInvMap(logs.map((l: any) => l.item_id));
@@ -331,6 +337,7 @@ reportsRouter.get("/goodIssueSAP", async (req, res) => {
       const inv = invMap[l.item_id?.toString()] || {};
       const category = (inv.category || "").trim();
       if (f.category && f.category !== "-- ทั้งหมด --" && category !== String(f.category).trim()) return;
+      if (Date.parse(l.timestamp) >= waitingFrom) waitingTxns.push(l.transaction_id);
 
       const deptRaw = (reqMap[l.reference_no] || "").trim();
       const deptCode = deptRaw.slice(0, 5);
@@ -365,7 +372,7 @@ reportsRouter.get("/goodIssueSAP", async (req, res) => {
     const rows = Object.values(agg).sort((a: any, b: any) =>
       a["Department"].localeCompare(b["Department"]) || String(a["Item No."]).localeCompare(String(b["Item No."]))
     );
-    res.json({ rows });
+    res.json({ rows, excluded, waitingTxns });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 

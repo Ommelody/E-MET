@@ -380,7 +380,7 @@ export default function App() {
       case "sap-items": return <SapItems user={user} />;
       case "movement": return <Movement />;
       case "reports": return <Reports user={user} />;
-      case "good-issue-sap": return <GoodIssueSAP />;
+      case "good-issue-sap": return <GoodIssueSAP user={user} />;
       case "purchasing": return <Purchasing user={user} />;
       case "audit": return <Audit user={user} />;
       case "admin": return <Admin user={user} />;

@@ -16,6 +16,7 @@ import { stockCountRouter } from "./modules/stockCount";
 import { sapStockRouter } from "./modules/sapStock";
 import { sapReceiptsRouter } from "./modules/sapReceipts";
 import { sapItemsRouter } from "./modules/sapItems";
+import { sapIssuesRouter } from "./modules/sapIssues";
 import { badgesRouter } from "./modules/badges";
 import { settingsRouter } from "./modules/settings";
 import { manualRouter } from "./modules/manual";
@@ -54,6 +55,9 @@ export const app = new App()
     "POST /api/sap-stock/sync",
     "POST /api/sap-receipts/sync",
     "POST /api/sap-items/sync",
+    "POST /api/sap-issues/claim",
+    "POST /api/sap-issues/result",
+    "POST /api/sap-issues/status",
   )
   .use("/api/health", healthRouter)
   .use("/api/auth", authRouter)
@@ -72,6 +76,7 @@ export const app = new App()
   .use("/api/sap-stock", sapStockRouter)
   .use("/api/sap-receipts", sapReceiptsRouter)
   .use("/api/sap-items", sapItemsRouter)
+  .use("/api/sap-issues", sapIssuesRouter)
   .use("/api/badges", badgesRouter)
   .use("/api/settings", settingsRouter)
   .use("/api/manual", manualRouter)
