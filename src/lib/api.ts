@@ -171,6 +171,7 @@ export interface SapItemRow {
   changes: ("name" | "category" | "unit")[];
 }
 export interface SapItems {
+  auto: boolean; // นำเข้าพัสดุใหม่อัตโนมัติ
   snapshot: { company: string; warehouse: string; readAt: string } | null;
   groups: string[]; sapGroups: string[]; missingGroups: string[]; waitingGroups: string[];
   rows: SapItemRow[];
@@ -181,6 +182,7 @@ export const sapItemsApi = {
   apply: (rows: { code: string; sig: string }[]) =>
     request<{ added: number; updated: number; changed: number }>("/sap-items/apply", { method: "POST", body: JSON.stringify({ rows }) }),
   saveGroups: (groups: string[]) => request<{ success: boolean }>("/sap-items/groups", { method: "PUT", body: JSON.stringify({ groups }) }),
+  saveAuto: (on: boolean) => request<{ success: boolean }>("/sap-items/auto", { method: "PUT", body: JSON.stringify({ on }) }),
 };
 
 export const movementApi = {

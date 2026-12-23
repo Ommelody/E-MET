@@ -3,6 +3,7 @@
  *
  * โปรแกรมตัวกลาง (connector/sap รุ่น 1.4 ขึ้นไป) ส่งพัสดุทั้งชุดมาที่ POST /sync ทุกรอบ
  * เก็บเป็นภาพล่าสุดชุดเดียวใน app_settings key "sap_items" ยังไม่แก้คลังพัสดุจนกว่าเจ้าหน้าที่กดนำเข้า
+ * ยกเว้นเปิด "นำเข้าพัสดุใหม่อัตโนมัติ" (key "sap_item_auto"): รหัสใหม่ที่ไม่ Inactive ใน SAP จะเข้าคลังพัสดุทุกรอบที่ดึง
  *
  * - รหัสที่ยังไม่มี: เพิ่มใหม่ ยอดคงเหลือเริ่มที่ 0 ราคาเริ่มจากต้นทุนเฉลี่ยของคลังใน SAP
  * - รหัสที่มีแล้ว: ปรับเฉพาะชื่อ หมวดหมู่ และหน่วยนับ ไม่แตะยอด ราคา ที่ตั้ง จุดสั่งซื้อ และสถานะ Active/Inactive
@@ -14,6 +15,7 @@ import { allInventory, readKey, requireConnector, text, writeKey } from "../lib/
 
 const ITEMS_KEY = "sap_items";
 const GROUPS_KEY = "sap_item_groups";
+const AUTO_KEY = "sap_item_auto";
 const DEFAULT_GROUPS = ["วัสดุสำนักงาน", "วัสดุงานบ้านงานครัว", "วัสดุไฟฟ้าและวิทยุ", "วัสดุแบบพิมพ์"];
 /** จำกัดขนาดต่อครั้ง เพื่อไม่ให้เกินเวลา CPU ของ Workers Free (ตรงกับ MAX_ITEMS ในตัวกลาง) */
 const MAX_ITEMS = 5000;
@@ -89,6 +91,19 @@ const signature = (r: Row) =>
 const load = () =>
   Promise.all([readKey<Snapshot>(ITEMS_KEY), savedGroups(), allInventory("id,code,name,category,unit,quantity") as Promise<Item[]>]);
 
+const readAuto = async () => (await readKey<{ on: boolean }>(AUTO_KEY))?.on === true;
+
+/** เพิ่มพัสดุใหม่เข้าคลัง ยอดเริ่มที่ 0  คืนรหัสที่เพิ่มจริง (มีคนเพิ่มรหัสเดียวกันระหว่างนี้ = ข้าม ไม่เขียนทับ) */
+async function addItems(rows: Row[]): Promise<string[]> {
+  if (!rows.length) return [];
+  const adds = rows.map(({ code, sap }) => ({
+    code, name: sap.name, category: sap.category, unit: sap.unit, quantity: 0, min_quantity: 0, unit_price: sap.price, location: "",
+  }));
+  const { data, error } = await db.from("inventory").upsert(adds, { onConflict: "code", ignoreDuplicates: true }).select("code");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((d: any) => d.code);
+}
+
 export const sapItemsRouter = Router().allow("Admin", "Manager", "Staff");
 
 // POST /sync — รับข้อมูลพัสดุทั้งชุดจากตัวกลาง (เส้นทางสาธารณะใน app.ts ตรวจรหัสเชื่อมต่อเอง)
@@ -113,13 +128,31 @@ sapItemsRouter.post("/sync", async (req, res) => {
   }
   const snapshot: Snapshot = { company, warehouse, readAt: readAt.toISOString(), requested: names(b.requested), groups, items };
   await writeKey(ITEMS_KEY, snapshot);
-  res.json({ success: true, count: items.length });
+
+  // นำเข้าพัสดุใหม่อัตโนมัติ — ทำไม่สำเร็จก็ยังเก็บข้อมูลรอบนี้ไว้ รายการจะยังอยู่ในแท็บพัสดุใหม่ และลองอีกครั้งในรอบถัดไป
+  let added: string[] = [];
+  try {
+    if (await readAuto()) {
+      const [groups, inventory] = await Promise.all([savedGroups(), allInventory("id,code,name,category,unit,quantity") as Promise<Item[]>]);
+      added = await addItems(compare(snapshot, groups, inventory).rows.filter((r) => r.status === "new"));
+    }
+  } catch (e) {
+    console.warn("[sap-items] นำเข้าพัสดุใหม่อัตโนมัติไม่สำเร็จ:", (e as Error).message);
+  }
+  if (added.length) {
+    logAudit({
+      actor: "SAP-AUTO", actorName: "นำเข้าอัตโนมัติจาก SAP", action: "SAP_ITEM_IMPORT", entityType: "inventory",
+      entityId: added.length === 1 ? added[0] : "",
+      detail: `นำเข้าพัสดุใหม่จาก SAP อัตโนมัติ ${added.length} รายการ: ${added.slice(0, 20).join(", ")}${added.length > 20 ? " …" : ""}`,
+    });
+  }
+  res.json({ success: true, count: items.length, added: added.length });
 });
 
 // GET / — ผลเทียบล่าสุด
 sapItemsRouter.get("/", async (_req, res) => {
-  const [snapshot, groups, inventory] = await load();
-  if (!snapshot) return res.json({ snapshot: null, groups, sapGroups: [], missingGroups: [], waitingGroups: [], rows: [], notInSap: [] });
+  const [[snapshot, groups, inventory], auto] = await Promise.all([load(), readAuto()]);
+  if (!snapshot) return res.json({ snapshot: null, auto, groups, sapGroups: [], missingGroups: [], waitingGroups: [], rows: [], notInSap: [] });
   const inSap = new Set(snapshot.groups.map(norm));
   const requested = new Set(snapshot.requested.map(norm));
   const { rows, notInSap } = compare(snapshot, groups, inventory);
@@ -127,7 +160,7 @@ sapItemsRouter.get("/", async (_req, res) => {
   const pulled = new Set(groups.filter((g) => inSap.has(norm(g)) && requested.has(norm(g))).map(norm));
   res.json({
     snapshot: { company: snapshot.company, warehouse: snapshot.warehouse, readAt: snapshot.readAt },
-    groups, sapGroups: snapshot.groups,
+    auto, groups, sapGroups: snapshot.groups,
     missingGroups: groups.filter((g) => !inSap.has(norm(g))),
     waitingGroups: groups.filter((g) => inSap.has(norm(g)) && !requested.has(norm(g))),
     rows: rows.map((r) => ({ ...r, sig: signature(r) })),
@@ -143,9 +176,6 @@ sapItemsRouter.post("/apply", async (req, res) => {
   if (!snapshot) return res.status(409).json({ error: "ยังไม่ได้รับข้อมูลพัสดุจาก SAP" });
   const ready = compare(snapshot, groups, inventory).rows.filter((r) => r.status !== "same" && wanted.get(r.code) === signature(r));
 
-  const adds = ready.filter((r) => !r.emet).map(({ code, sap }) => ({
-    code, name: sap.name, category: sap.category, unit: sap.unit, quantity: 0, min_quantity: 0, unit_price: sap.price, location: "",
-  }));
   const now = new Date().toISOString();
   const updates = ready.filter((r) => r.emet).map(({ emet, sap, changes }) => {
     const next = { name: emet!.name, category: emet!.category, unit: emet!.unit };
@@ -153,13 +183,7 @@ sapItemsRouter.post("/apply", async (req, res) => {
     return { id: emet!.id, code: emet!.code, ...next, updated_at: now };
   });
 
-  let added = 0;
-  if (adds.length) {
-    // มีคนเพิ่มรหัสเดียวกันระหว่างนี้ = ข้าม ไม่เขียนทับ
-    const { data, error } = await db.from("inventory").upsert(adds, { onConflict: "code", ignoreDuplicates: true }).select("id");
-    if (error) throw new Error(error.message);
-    added = data?.length ?? 0;
-  }
+  const added = (await addItems(ready.filter((r) => !r.emet))).length;
   if (updates.length) {
     // upsert ด้วย id เพื่อแก้หลายแถวในคำขอเดียว  คอลัมน์ที่ไม่ได้ส่ง (ยอด ราคา ฯลฯ) คงค่าเดิม
     const { error } = await db.from("inventory").upsert(updates, { onConflict: "id" });
@@ -190,4 +214,13 @@ sapItemsRouter.put("/groups", async (req, res) => {
   await writeKey(GROUPS_KEY, groups);
   logAudit({ action: "SAP_ITEM_GROUPS", entityType: "settings", entityId: GROUPS_KEY, detail: `กลุ่มพัสดุที่ดึงจาก SAP: ${groups.join(", ")}`.slice(0, 1000) });
   res.json({ success: true, groups });
+});
+
+// PUT /auto — เปิด/ปิดนำเข้าพัสดุใหม่อัตโนมัติ (มีผลในรอบดึงถัดไป)
+sapItemsRouter.put("/auto", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager"])) return;
+  const on = req.body?.on === true;
+  await writeKey(AUTO_KEY, { on, updatedAt: new Date().toISOString(), updatedBy: req.user.name });
+  logAudit({ action: "SAP_ITEM_AUTO", entityType: "settings", entityId: AUTO_KEY, detail: `นำเข้าพัสดุใหม่จาก SAP อัตโนมัติ: ${on ? "เปิด" : "ปิด"}` });
+  res.json({ success: true, on });
 });
