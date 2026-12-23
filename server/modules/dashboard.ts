@@ -34,6 +34,15 @@ const makeFiscalOf = (startMonth: number) => (d: Date) => {
 
 const PENDING = ["Pending Manager Approval", "Pending Stock Approval", "Partially Completed"];
 
+const STOCK_TOP_ITEMS = 8;
+interface StockCategory {
+  category: string; value: number; items: number;
+  inStock: number; outOfStock: number; inactive: number;
+  /** มีของแต่ราคาต่อหน่วยเป็น 0 — มูลค่ารวมจึงต่ำกว่าจริง */
+  noPrice: number;
+  top: { id: string; code: string; name: string; unit: string; quantity: number; value: number }[];
+}
+
 // ── สรุปตัวเลขหน้าแดชบอร์ด ─────────────────────────────────────
 dashboardRouter.get("/", async (req, res) => {
   try {
@@ -48,6 +57,29 @@ dashboardRouter.get("/", async (req, res) => {
     // รายการ Inactive ไม่ต้องสั่งซื้อแล้ว แต่ยังนับในจำนวนและมูลค่าคลัง
     const lowStock = inv.filter((i: any) => isActiveItem(i) && (i.quantity || 0) <= (i.min_quantity || 0));
     const outOfStock = inv.filter((i: any) => isActiveItem(i) && (i.quantity || 0) <= 0).length;
+
+    // ── มูลค่าคงคลังและจำนวนรายการ แยกประเภทวัสดุ (เฉพาะเจ้าหน้าที่) ──
+    // inStock + outOfStock + inactive = items เสมอ (Inactive แยกออกมา แต่มูลค่ายังรวมอยู่ใน value)
+    const byCategory = new Map<string, StockCategory>();
+    if (isStaff) {
+      inv.forEach((i: any) => {
+        const category = String(i.category || "").trim() || "ไม่ระบุประเภท";
+        let c = byCategory.get(category);
+        if (!c) { c = { category, value: 0, items: 0, inStock: 0, outOfStock: 0, inactive: 0, noPrice: 0, top: [] }; byCategory.set(category, c); }
+        const quantity = Number(i.quantity) || 0;
+        const price = Number(i.unit_price) || 0;
+        const value = quantity * price;
+        c.value += value;
+        c.items++;
+        if (!isActiveItem(i)) c.inactive++;
+        else if (quantity > 0) c.inStock++;
+        else c.outOfStock++;
+        if (quantity > 0 && price <= 0) c.noPrice++;
+        if (value > 0) c.top.push({ id: String(i.id), code: i.code, name: i.name, unit: i.unit || "", quantity, value });
+      });
+      byCategory.forEach((c) => { c.top = c.top.sort((a, b) => b.value - a.value).slice(0, STOCK_TOP_ITEMS); });
+    }
+    const stockByCategory = [...byCategory.values()].sort((a, b) => b.value - a.value || b.items - a.items);
 
     const reqs = await fetchAll((a, b) => {
       let q = db.from("requisitions").select("id,status,requested_by,created_at,updated_at,requestor_name,requestor_department,purpose").order("created_at").range(a, b);
@@ -174,6 +206,7 @@ dashboardRouter.get("/", async (req, res) => {
     res.json({
       totalItems,
       totalValue,
+      stockByCategory,
       lowStockCount: lowStock.length,
       outOfStockCount: outOfStock,
       lowStockItems: lowStock.slice(0, 10).map((i: any) => ({ id: i.id.toString(), name: i.name, code: i.code, quantity: i.quantity, minQuantity: i.min_quantity })),
