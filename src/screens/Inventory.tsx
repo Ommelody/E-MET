@@ -177,7 +177,8 @@ export default function Inventory({ user }: { user: User }) {
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold leading-snug text-slate-700">{it.name}{!it.active && <InactiveTag />}</div>
                       <div className="font-mono text-[11px] text-slate-400">{it.code}</div>
-                      <div className="mt-0.5 truncate text-[11px] text-slate-400">{[it.category, it.location].filter(Boolean).join(" · ") || "-"}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-400">{it.category || "-"}</div>
+                      {it.location && <div className="mt-0.5 text-[11px] text-slate-500">ที่ตั้ง: {it.location}</div>}
                     </div>
                   </div>
                   <div className="mt-3 flex items-end justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
@@ -209,13 +210,13 @@ export default function Inventory({ user }: { user: User }) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
-                  <th className="px-4 py-3">วัสดุ</th>
-                  <th className="px-4 py-3">หมวดหมู่</th>
-                  <th className="px-4 py-3 text-center">คงเหลือ</th>
-                  <th className="px-4 py-3 text-right">ราคา/หน่วย</th>
-                  <th className="px-4 py-3">ที่ตั้ง</th>
-                  {canEdit && <th className="px-4 py-3 text-center">Inactive</th>}
-                  {canEdit && <th className="px-4 py-3 text-right">จัดการ</th>}
+                  <th className="px-2.5 py-3 xl:px-4">วัสดุ</th>
+                  <th className="px-2.5 py-3 xl:px-4">หมวดหมู่</th>
+                  <th className="px-2.5 py-3 xl:px-4 whitespace-nowrap text-center">คงเหลือ</th>
+                  <th className="px-2.5 py-3 xl:px-4 whitespace-nowrap text-right">ราคา/หน่วย</th>
+                  <th className="min-w-[150px] px-2.5 py-3 xl:min-w-[230px] xl:px-4">ที่ตั้ง</th>
+                  {canEdit && <th className="px-2.5 py-3 xl:px-4 text-center">Inactive</th>}
+                  {canEdit && <th className="px-2.5 py-3 xl:px-4 text-right">จัดการ</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -223,12 +224,12 @@ export default function Inventory({ user }: { user: User }) {
                   const low = it.active && it.quantity <= it.minQuantity;
                   return (
                     <tr key={it.id} className={it.active ? "hover:bg-slate-50/50" : "bg-slate-50/70 [&>td:not(.keep)]:opacity-55"}>
-                      <td className="px-4 py-3">
+                      <td className="px-2.5 py-3 xl:px-4">
                         <div className="flex items-center gap-3">
                           {it.imageUrl ? (
-                            <img src={it.imageUrl} alt="" onClick={() => setLightbox(it.imageUrl)} className="h-10 w-10 cursor-zoom-in rounded-lg object-cover transition hover:scale-105" />
+                            <img src={it.imageUrl} alt="" onClick={() => setLightbox(it.imageUrl)} className="h-10 w-10 shrink-0 cursor-zoom-in rounded-lg object-cover transition hover:scale-105" />
                           ) : (
-                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-4 w-4" /></div>
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-4 w-4" /></div>
                           )}
                           <div>
                             <div className="font-medium text-slate-700">{it.name}{!it.active && <InactiveTag />}</div>
@@ -236,22 +237,22 @@ export default function Inventory({ user }: { user: User }) {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-slate-500">{it.category || "-"}</td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-2.5 py-3 xl:px-4 text-slate-500">{it.category || "-"}</td>
+                      <td className="px-2.5 py-3 xl:px-4 text-center">
                         <span className={`font-semibold ${low ? "text-amber-600" : "text-slate-700"}`}>{fmtNumber(it.quantity)}</span>
                         <span className="text-slate-400"> {it.unit}</span>
                         {low && <div className="text-[10px] text-amber-500">ต่ำกว่าขั้นต่ำ ({fmtNumber(it.minQuantity)})</div>}
                       </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">{fmtBaht(it.unitPrice)}</td>
-                      <td className="px-4 py-3 text-slate-500">{it.location || "-"}</td>
+                      <td className="px-2.5 py-3 xl:px-4 text-right font-medium text-slate-700">{fmtBaht(it.unitPrice)}</td>
+                      <td className="px-2.5 py-3 xl:px-4 text-slate-600">{it.location || "-"}</td>
                       {canEdit && (
-                        <td className="keep px-4 py-3 text-center">
+                        <td className="keep px-2.5 py-3 xl:px-4 text-center">
                           <input type="checkbox" className="h-[18px] w-[18px] cursor-pointer accent-brand align-middle" checked={!it.active} disabled={toggling === it.id} onChange={() => toggleActive(it)}
                             aria-label={`Inactive: ${it.name}`} title={it.active ? "ติ๊กเพื่อไม่ให้เบิกรายการนี้" : "เอาติ๊กออกเพื่อกลับมาใช้งาน"} />
                         </td>
                       )}
                       {canEdit && (
-                        <td className="keep px-4 py-3">
+                        <td className="keep px-2.5 py-3 xl:px-4">
                           <div className="flex justify-end gap-1">
                             <button onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-sky-50 hover:text-sky-600"><Tag className="h-4 w-4" /></button>
                             <button onClick={() => openEdit(it)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
