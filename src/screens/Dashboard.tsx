@@ -321,8 +321,6 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
         {kpis.map((k) => <Kpi key={k.label} {...k} onClick={() => go(k.tab)} />)}
       </div>
 
-      {isStaff && data.stockByCategory?.length > 0 && <StockOverview categories={data.stockByCategory} onOpenInventory={() => go("inventory")} />}
-
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
         <Card className="p-5 xl:col-span-5">
           <div className="flex flex-wrap items-baseline gap-2">
@@ -399,6 +397,8 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
           </div>
         </Card>
       </div>
+
+      {isStaff && data.stockByCategory?.length > 0 && <StockOverview categories={data.stockByCategory} onOpenInventory={() => go("inventory")} />}
 
       {isStaff && (
         <Card className="mt-4 p-5">
