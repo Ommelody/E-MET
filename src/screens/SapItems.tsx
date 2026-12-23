@@ -87,6 +87,17 @@ export default function SapItems({ user }: { user: User }) {
     });
   };
 
+  const toggleAuto = () => {
+    const on = !data!.auto;
+    if (on && !window.confirm(
+      `เปิดนำเข้าพัสดุใหม่อัตโนมัติ?\n\nรหัสใหม่ในกลุ่มที่ดึงจะเข้าคลังพัสดุและเบิกได้ทุกรอบที่ดึงจาก SAP โดยยอดเริ่มที่ 0${counts.new ? `\nรวมพัสดุใหม่ที่รออยู่ตอนนี้ ${fmtNumber(counts.new)} รายการ` : ""}`,
+    )) return;
+    run(async () => {
+      await sapItemsApi.saveAuto(on);
+      toast.push({ type: "success", msg: on ? "เปิดแล้ว มีผลในรอบดึงถัดไป" : "ปิดแล้ว พัสดุใหม่จะรอให้กดนำเข้า" });
+    });
+  };
+
   if (error && !data) return <Card><EmptyState icon={<AlertTriangle className="h-6 w-6" />} title="โหลดข้อมูลไม่สำเร็จ" hint={error} /></Card>;
   if (!data) return <Card><Spinner label="กำลังโหลด…" /></Card>;
 
@@ -101,7 +112,7 @@ export default function SapItems({ user }: { user: User }) {
     <div>
       <PageHeader
         title="พัสดุจาก SAP"
-        subtitle="ข้อมูลพัสดุ (Item Master) จาก SAP จับคู่กับคลังพัสดุด้วยรหัส คลังพัสดุจะเปลี่ยนเมื่อกดนำเข้าเท่านั้น"
+        subtitle="ข้อมูลพัสดุ (Item Master) จาก SAP จับคู่กับคลังพัสดุด้วยรหัส ยอดคงเหลือไม่เปลี่ยนตามข้อมูลนี้"
         action={
           <div className="flex flex-wrap gap-2">
             {canSet && snap && <Button size="sm" variant="outline" onClick={() => setGroupForm(data.groups)}><Settings2 className="h-3.5 w-3.5" />เลือกกลุ่มพัสดุ</Button>}
@@ -125,6 +136,20 @@ export default function SapItems({ user }: { user: User }) {
               {data.waitingGroups.length > 0 && <div className="mt-1">กลุ่ม {data.waitingGroups.join(", ")} จะเข้ามาในรอบดึงถัดไป</div>}
             </div>
           </div>
+
+          <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-60 text-xs text-slate-500">
+              {data.auto
+                ? "พัสดุใหม่จาก SAP เข้าคลังพัสดุเองทุกรอบที่ดึง ยอดเริ่มที่ 0 ถ้าไม่ต้องการใช้รหัสใด ให้ติ๊ก Inactive ในคลังพัสดุ เพราะถ้าลบ รหัสจะกลับเข้ามาอีก"
+                : "พัสดุใหม่จาก SAP รอให้เจ้าหน้าที่กดนำเข้า"}
+              {" "}ส่วนการแก้ชื่อ หมวด หรือหน่วยของพัสดุเดิม ต้องกดเองเสมอ
+            </div>
+            <button role="switch" aria-checked={data.auto} disabled={!canSet || busy} onClick={toggleAuto}
+              className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-60">
+              <span className={`relative h-5 w-9 shrink-0 rounded-full transition ${data.auto ? "bg-emerald-600" : "bg-slate-300"}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${data.auto ? "left-[18px]" : "left-0.5"}`} /></span>
+              นำเข้าพัสดุใหม่อัตโนมัติ: {data.auto ? "เปิด" : "ปิด"}
+            </button>
+          </Card>
 
           <div className="mb-3 flex flex-wrap gap-1.5">
             {VIEWS.map((v) => (
