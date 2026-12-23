@@ -103,7 +103,7 @@ export const reportsApi = {
   run: (type: string, filters: any) => request<any[]>(`/reports/${type}${qs(filters)}`),
   quick: (days = 30) => request<any>(`/reports/quick${qs({ days })}`),
   categories: () => request<string[]>("/reports/categories"),
-  goodIssueSAP: (filters: any) => request<{ rows: any[] }>(`/reports/goodIssueSAP${qs(filters)}`),
+  goodIssueSAP: (filters: any) => request<{ rows: any[]; excluded: number; waitingTxns: string[] }>(`/reports/goodIssueSAP${qs(filters)}`),
 };
 
 export const stockCountApi = {
@@ -161,6 +161,46 @@ export const sapReceiptsApi = {
     request<{ received: number; insufficient: number; changed: number }>("/sap-receipts/confirm", { method: "POST", body: JSON.stringify({ lines }) }),
   skip: (id: number, note: string) => request<{ success: boolean }>("/sap-receipts/skip", { method: "POST", body: JSON.stringify({ id, note }) }),
   restore: (id: number) => request<{ success: boolean }>("/sap-receipts/restore", { method: "POST", body: JSON.stringify({ id }) }),
+};
+
+export interface SapIssueGroup { category: string; issueType: string; account: string }
+export interface SapIssueSettings { enabled: boolean; company: string; startDate: string; seriesPrefix: string; groups: SapIssueGroup[] }
+export interface SapIssueLine {
+  code: string; name: string; category: string; unit: string; quantity: number; value: number;
+  sapUnit: string | null; sapQuantity: number | null; sapOnHand: number | null; problem: "noItem" | "unit" | "fraction" | "group" | "dept" | null;
+}
+/** ใบเบิกที่รอส่ง — sig ส่งกลับตอนกดส่ง เพื่อยืนยันว่าข้อมูลยังเป็นชุดที่เห็นบนจอ */
+export interface SapIssueWaiting {
+  requisitionId: string; department: string; requestorName: string; sig: string;
+  docs: { category: string; docDate: string; lines: SapIssueLine[]; txns: string[] }[];
+}
+/** 1 Goods Issue ใน SAP */
+export interface SapIssueDoc {
+  id: number; requisitionId: string; ref: string; category: string; company: string; docDate: string;
+  status: "queued" | "sending" | "posted" | "failed"; error: string; sapDocNum: number | null; lineCount: number; department: string;
+  requestedBy: string; requestedAt: string; finishedAt: string | null;
+}
+export interface SapIssues {
+  settings: (SapIssueSettings & { updatedAt: string; updatedBy: string }) | null;
+  connectorStatus: { at: string; error: string } | null;
+  waiting: SapIssueWaiting[];
+  docs: SapIssueDoc[];
+}
+export interface SapIssueHistory {
+  docs: SapIssueDoc[];
+  manual: { requisitionId: string; markedBy: string; markedAt: string; transactionIds: string[]; items: string[] }[];
+}
+const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
+export const sapIssuesApi = {
+  get: () => request<SapIssues>("/sap-issues"),
+  history: () => request<SapIssueHistory>("/sap-issues/history"),
+  saveSettings: (value: SapIssueSettings) => request<{ success: boolean }>("/sap-issues/settings", { method: "PUT", body: JSON.stringify(value) }),
+  setUnit: (value: { code: string; sapUnit: string; unit: string; factor: number; allItems: boolean }) => request<{ success: boolean }>("/sap-issues/unit", { method: "PUT", body: JSON.stringify(value) }),
+  send: (requisitions: { id: string; sig: string }[]) => post<{ requisitions: number; docs: number; changed: number }>("/sap-issues/send", { requisitions }),
+  retry: (id: number) => post<{ success: boolean }>("/sap-issues/retry", { id }),
+  cancel: (id: number) => post<{ success: boolean }>("/sap-issues/cancel", { id }),
+  mark: (transactionIds: string[], requisitionId = "") => post<{ marked: number }>("/sap-issues/mark", { transactionIds, requisitionId }),
+  unmark: (transactionIds: string[], requisitionId: string) => post<{ success: boolean }>("/sap-issues/unmark", { transactionIds, requisitionId }),
 };
 
 /** พัสดุจาก SAP เทียบกับคลังพัสดุ — sig ส่งกลับตอนนำเข้า เพื่อยืนยันว่าข้อมูลยังเป็นชุดที่เห็นบนจอ */

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { FileSpreadsheet, Play, Loader2, FolderOpen, PackageCheck } from "lucide-react";
+import { FileSpreadsheet, Play, Loader2, FolderOpen, PackageCheck, Send } from "lucide-react";
 import * as XLSX from "xlsx";
-import { reportsApi } from "../lib/api";
+import { reportsApi, sapIssuesApi, type SapIssues as SapIssuesData } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO, firstOfMonthISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
+import { Card, Button, inputClass, Modal, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
+import SapIssues from "./SapIssues";
+import type { User } from "../types";
 
 // ลำดับคอลัมน์ตรงกับเทมเพลต SAP (A–N)
 const SAP_COLS = [
@@ -12,7 +14,37 @@ const SAP_COLS = [
   "Inventory Offset - Decrease Account", "Project", "Business Type", "Department",
 ];
 
-export default function GoodIssueSAP() {
+export default function GoodIssueSAP({ user }: { user: User }) {
+  const [tab, setTab] = useState<"send" | "file" | null>(null);
+  const [issues, setIssues] = useState<SapIssuesData | null>(null);
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    setError("");
+    try {
+      const data = await sapIssuesApi.get();
+      setIssues(data);
+      // ยังไม่เปิดส่งรายใบ: เปิดที่ไฟล์ Excel เหมือนเดิม
+      setTab((t) => t ?? (data.settings?.enabled ? "send" : "file"));
+    } catch (e: any) { setError(e.message); setTab((t) => t ?? "file"); }
+  };
+  useEffect(() => { load(); }, []);
+
+  return (
+    <div>
+      <PageHeader title="Good Issue SAP" subtitle="ส่งใบเบิกที่จ่ายแล้วเข้า SAP เป็นรายใบ หรือส่งออกเป็นไฟล์ Excel ตามรูปแบบ SAP (คลัง 17OSS)" />
+      <div className="mb-4 flex w-fit gap-1 rounded-xl bg-slate-100 p-1">
+        {([["send", "ส่งเข้า SAP รายใบ", Send], ["file", "ไฟล์ Excel", FileSpreadsheet]] as const).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id)} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-4 py-2 text-sm font-semibold transition ${tab === id ? "bg-white text-brand shadow-sm" : "bg-transparent text-slate-500 hover:text-slate-700"}`}><Icon className="h-4 w-4" />{label}</button>
+        ))}
+      </div>
+      {tab === "send" && <SapIssues user={user} data={issues} error={error} reload={load} />}
+      {tab === "file" && <GoodIssueFile onMarked={load} />}
+    </div>
+  );
+}
+
+function GoodIssueFile({ onMarked }: { onMarked: () => void }) {
   const toast = useToast();
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("-- ทั้งหมด --");
@@ -21,6 +53,10 @@ export default function GoodIssueSAP() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [ran, setRan] = useState(false);
+  const [excluded, setExcluded] = useState(0);
+  const [waitingTxns, setWaitingTxns] = useState<string[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [marking, setMarking] = useState(false);
 
   useEffect(() => { reportsApi.categories().then(setCategories).catch(() => setCategories([])); }, []);
 
@@ -29,6 +65,8 @@ export default function GoodIssueSAP() {
     try {
       const res = await reportsApi.goodIssueSAP({ category, startDate, endDate });
       setRows(res.rows || []);
+      setExcluded(res.excluded || 0);
+      setWaitingTxns(res.waitingTxns || []);
     } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
     finally { setLoading(false); }
   };
@@ -46,6 +84,17 @@ export default function GoodIssueSAP() {
     XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
     XLSX.writeFile(wb, `GoodIssue_SAP_${todayISO()}.xlsx`);
     toast.push({ type: "success", msg: "ส่งออกไฟล์ SAP สำเร็จ" });
+    if (waitingTxns.length) setAsking(true);
+  };
+  const markRecorded = async () => {
+    setMarking(true);
+    try {
+      const r = await sapIssuesApi.mark(waitingTxns);
+      toast.push({ type: "success", msg: `เอาออกจากรายการรอส่งแล้ว ${fmtNumber(r.marked)} รายการ` });
+      setAsking(false);
+      setRows([]); setWaitingTxns([]); setRan(false);
+      onMarked();
+    } catch (e: any) { toast.push({ type: "error", msg: e.message }); } finally { setMarking(false); }
   };
 
   const totalQty = rows.reduce((s, r) => s + (r["Quantity"] || 0), 0);
@@ -53,8 +102,6 @@ export default function GoodIssueSAP() {
 
   return (
     <div>
-      <PageHeader title="Good Issue SAP" subtitle="สรุปเฉพาะรายการที่จ่ายออก ตามหมวดวัสดุ — ส่งออกไฟล์ตามรูปแบบ SAP (คลัง 17OSS)" />
-
       <Card className="mb-4 p-5">
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[1fr_auto_auto_auto_auto] lg:items-end">
           <label className="col-span-2 block lg:col-span-1">
@@ -69,6 +116,7 @@ export default function GoodIssueSAP() {
           <label className="block min-w-0"><span className="mb-1.5 block text-xs font-semibold text-slate-600">ถึงวันที่จ่าย</span><input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
           <Button className="col-span-2 lg:col-span-1" onClick={run} disabled={loading}><Play className="h-4 w-4" />{loading ? "กำลังประมวลผล…" : "สร้างรายงาน"}</Button>
         </div>
+        {ran && !loading && excluded > 0 && <div className="mt-4 text-xs text-slate-500">ไม่รวม {fmtNumber(excluded)} รายการจ่ายในช่วงนี้ที่ส่งเข้า SAP รายใบ หรือทำเครื่องหมายว่าบันทึกเองแล้ว</div>}
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
             <span className="text-slate-500">จำนวนรายการ <b className="text-slate-700">{fmtNumber(rows.length)}</b></span>
@@ -131,6 +179,16 @@ export default function GoodIssueSAP() {
           </>
         )}
       </Card>
+
+      <Modal open={asking} onClose={() => setAsking(false)} title="จะบันทึกไฟล์นี้ใน SAP เองใช่ไหม">
+        <div className="flex flex-col gap-4">
+          <div className="text-sm text-slate-600">ในไฟล์มี <b>{fmtNumber(waitingTxns.length)}</b> รายการจ่ายที่ยังรอส่งเข้า SAP รายใบอยู่ ถ้าบันทึกไฟล์นี้ใน SAP แล้วยังกดส่งรายใบอีก สต๊อกใน SAP จะถูกตัดสองครั้ง</div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={() => setAsking(false)}>ไม่ใช่ ใช้ดูอย่างเดียว</Button>
+            <Button disabled={marking} onClick={markRecorded}>ใช่ เอาออกจากรายการรอส่ง</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

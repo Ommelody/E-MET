@@ -19,6 +19,7 @@ import { logAudit } from "../lib/audit";
 import { allInventory, CONNECTOR_KEY, hex, readKey, requireConnector, sha256, text, writeKey, type ConnectorInfo } from "../lib/sapConnector";
 import { receiptsForConnector } from "./sapReceipts";
 import { itemsForConnector } from "./sapItems";
+import { issuesForConnector } from "./sapIssues";
 
 const STOCK_KEY = "sap_stock";
 const SETTINGS_KEY = "sap_settings";
@@ -89,14 +90,15 @@ function readSettings(v: any): SapSettings {
 // เส้นทางของตัวกลาง (/config, /codes, /sync, /status) ประกาศเป็นสาธารณะใน app.ts และตรวจรหัสเชื่อมต่อเอง
 export const sapStockRouter = Router().allow("Admin", "Manager", "Staff");
 
-// GET /config?command= — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง) + ช่วงใบรับและกลุ่มพัสดุที่ต้องดึง + คำขอทดสอบที่ค้างอยู่
+// GET /config?command= — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง) + ช่วงใบรับและกลุ่มพัสดุที่ต้องดึง + ใบเบิกที่รอส่ง + คำขอทดสอบที่ค้างอยู่
 // ทุกครั้งที่ตัวกลางเรียก ถือเป็นสัญญาณว่ายังทำงานอยู่
 sapStockRouter.get("/config", async (req, res) => {
   if (!(await requireConnector(req, res))) return;
-  const [settings, receipts, items, test, last] = await Promise.all([
+  const [settings, receipts, items, issues, test, last] = await Promise.all([
     readKey<SapSettings>(SETTINGS_KEY),
     receiptsForConnector(),
     itemsForConnector(),
+    issuesForConnector(),
     readKey<TestRequest>(TEST_KEY),
     readKey<Heartbeat>(HEARTBEAT_KEY),
   ]);
@@ -106,7 +108,7 @@ sapStockRouter.get("/config", async (req, res) => {
     autoAt: req.query.command === "auto" ? at : last?.autoAt ?? null,
   };
   await writeKey(HEARTBEAT_KEY, beat);
-  res.json({ settings, receipts, items, testId: isPending(test) ? test.id : null });
+  res.json({ settings, receipts, items, issues, testId: isPending(test) ? test.id : null });
 });
 
 // POST /status — ตัวกลางรายงานผลการทำงานครั้งล่าสุด (สำเร็จหรือไม่ เพราะอะไร)

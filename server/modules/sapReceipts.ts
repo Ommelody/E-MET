@@ -12,11 +12,10 @@
 import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
-import { allInventory, allRows, readKey, requireConnector, text, writeKey } from "../lib/sapConnector";
+import { allInventory, allRows, factorOf, loadFactors, norm, readKey, requireConnector, saveFactor, text, validFactor, writeKey } from "../lib/sapConnector";
 
 const SETTINGS_KEY = "sap_receipts";
 const LAST_SYNC_KEY = "sap_receipts_sync";
-const FACTORS_KEY = "sap_unit_factors";
 /** ดึงย้อนหลังไม่เกินนี้ทุกรอบ เพื่อให้เห็นใบเก่าที่ถูกยกเลิก/คืน โดยไม่ต้องส่งข้อมูลทั้งหมดตลอดไป */
 const WINDOW_DAYS = 180;
 /** จำกัดต่อครั้ง เพื่อไม่ให้เกินเวลา CPU ของ Workers Free */
@@ -31,15 +30,8 @@ interface ReceiptSettings {
   updatedAt: string;
   updatedBy: string;
 }
-interface UnitFactors {
-  /** รหัสพัสดุ -> 1 หน่วย SAP = กี่หน่วย E-MET (ใช้ได้เมื่อหน่วยทั้งสองฝั่งยังเป็นชื่อเดิม) */
-  items: Record<string, { sapUnit: string; emetUnit: string; factor: number }>;
-  /** "หน่วย SAP|หน่วย E-MET" ที่เป็นหน่วยเดียวกันแต่เขียนต่างกัน เช่น "ea|ชิ้น" */
-  same: Record<string, true>;
-}
 interface Item { id: number; code: string; name: string; unit: string | null; quantity: number }
 
-const norm = (s: string | null | undefined) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
 const isDate = (s: unknown): s is string =>
   typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const daysAgo = (n: number) => new Date(Date.now() + 7 * 3600_000 - n * 86400_000).toISOString().slice(0, 10); // ตามเวลาไทย
@@ -64,22 +56,13 @@ export async function receiptsForConnector(): Promise<{ since: string } | null> 
 type Problem = "noItem" | "unit" | "fraction" | null;
 
 async function loadMatcher() {
-  const [inventory, saved] = await Promise.all([
+  const [inventory, factors] = await Promise.all([
     allInventory("id,code,name,unit,quantity") as Promise<Item[]>,
-    readKey<UnitFactors>(FACTORS_KEY),
+    loadFactors(),
   ]);
   const exact = new Map(inventory.map((i) => [i.code, i]));
   const loose = new Map(inventory.map((i) => [norm(i.code), i]));
   const byId = new Map(inventory.map((i) => [i.id, i]));
-  const factors: UnitFactors = { items: saved?.items ?? {}, same: saved?.same ?? {} };
-
-  const factorFor = (line: any, item: Item): number | null => {
-    const sap = norm(line.sap_unit), emet = norm(item.unit);
-    if (sap === emet) return 1;
-    const own = factors.items[norm(line.item_code)];
-    if (own && own.sapUnit === sap && own.emetUnit === emet) return own.factor;
-    return factors.same[`${sap}|${emet}`] ? 1 : null;
-  };
 
   const findItem = (line: any): Item | undefined =>
     line.status === "received" ? byId.get(line.item_id) : exact.get(line.item_code) ?? loose.get(norm(line.item_code));
@@ -88,13 +71,13 @@ async function loadMatcher() {
   const plan = (line: any): { item?: Item; factor: number | null; change: number; problem: Problem } => {
     const item = findItem(line);
     if (!item) return { factor: null, change: 0, problem: "noItem" };
-    const factor = line.status === "received" ? Number(line.unit_factor) : factorFor(line, item);
+    const factor = line.status === "received" ? Number(line.unit_factor) : factorOf(factors, line.item_code, line.sap_unit, item.unit);
     if (!factor) return { item, factor: null, change: 0, problem: "unit" };
     const goal = Number(line.net_quantity) * factor;
     if (Math.abs(goal - Math.round(goal)) > 1e-4) return { item, factor, change: 0, problem: "fraction" };
     return { item, factor, change: Math.round(goal) - line.received_quantity, problem: null };
   };
-  return { plan, findItem, factors };
+  return { plan, findItem };
 }
 
 const openLines = () =>
@@ -217,25 +200,13 @@ sapReceiptsRouter.put("/settings", async (req, res) => {
 // PUT /unit — กำหนดการแปลงหน่วยของพัสดุในบรรทัดนี้ (จำไว้ใช้กับใบต่อไป)
 sapReceiptsRouter.put("/unit", async (req, res) => {
   const { id, factor, allItems } = req.body ?? {};
-  if (typeof factor !== "number" || !(factor > 0 && factor <= 100000)) return res.status(400).json({ error: "จำนวนต่อหน่วยไม่ถูกต้อง" });
+  if (!validFactor(factor)) return res.status(400).json({ error: "จำนวนต่อหน่วยไม่ถูกต้อง" });
   const { data: line, error } = await db.from("sap_receipt_lines").select("*").eq("id", Number(id) || 0).maybeSingle();
   check(error);
   const matcher = await loadMatcher();
   const item = line && matcher.findItem(line);
   if (!item) return res.status(404).json({ error: "ไม่พบรายการหรือไม่พบพัสดุใน E-MET" });
-  const { factors } = matcher;
-  const sapUnit = norm(line.sap_unit), emetUnit = norm(item.unit);
-  if (allItems === true && factor === 1) {
-    factors.same[`${sapUnit}|${emetUnit}`] = true;
-    delete factors.items[norm(line.item_code)];
-  } else {
-    factors.items[norm(line.item_code)] = { sapUnit, emetUnit, factor };
-  }
-  await writeKey(FACTORS_KEY, factors);
-  logAudit({
-    action: "SAP_UNIT_FACTOR", entityType: "inventory", entityId: item.code,
-    detail: `แปลงหน่วย SAP: 1 ${line.sap_unit || "(ว่าง)"} = ${factor} ${item.unit || "(ว่าง)"}${allItems === true && factor === 1 ? " (ทุกพัสดุ)" : ""}`,
-  });
+  await saveFactor(line.item_code, line.sap_unit, item.unit, factor, allItems === true);
   res.json({ success: true });
 });
 

@@ -1,6 +1,7 @@
 /** ส่วนที่ใช้ร่วมกันของข้อมูลจาก SAP: ค่าที่เก็บใน app_settings และการตรวจรหัสเชื่อมต่อของโปรแกรมตัวกลาง */
 import type { Req, Res } from "./router";
 import { db } from "../supabase";
+import { logAudit } from "./audit";
 
 export const CONNECTOR_KEY = "sap_connector";
 export const PAGE = 1000; // จำนวนแถวสูงสุดต่อครั้งของ Supabase Data API
@@ -52,3 +53,42 @@ export async function allRows(page: (from: number, to: number) => PromiseLike<{ 
 }
 export const allInventory = (columns: string) =>
   allRows((from, to) => db.from("inventory").select(columns).order("id").range(from, to) as any);
+
+// ── หน่วยนับ SAP ↔ E-MET (ใช้ร่วมกันทั้งใบรับสินค้าและใบเบิก) ──────────
+const FACTORS_KEY = "sap_unit_factors";
+export interface UnitFactors {
+  /** รหัสพัสดุ -> 1 หน่วย SAP = กี่หน่วย E-MET (ใช้ได้เมื่อหน่วยทั้งสองฝั่งยังเป็นชื่อเดิม) */
+  items: Record<string, { sapUnit: string; emetUnit: string; factor: number }>;
+  /** "หน่วย SAP|หน่วย E-MET" ที่เป็นหน่วยเดียวกันแต่เขียนต่างกัน เช่น "ea|ชิ้น" */
+  same: Record<string, true>;
+}
+export const norm = (s: string | null | undefined) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
+
+export async function loadFactors(): Promise<UnitFactors> {
+  const saved = await readKey<UnitFactors>(FACTORS_KEY);
+  return { items: saved?.items ?? {}, same: saved?.same ?? {} };
+}
+/** 1 หน่วย SAP = กี่หน่วย E-MET (null = ยังไม่ได้กำหนด) */
+export function factorOf(factors: UnitFactors, code: string, sapUnit: string, emetUnit: string | null): number | null {
+  const sap = norm(sapUnit), emet = norm(emetUnit);
+  if (sap === emet) return 1;
+  const own = factors.items[norm(code)];
+  if (own && own.sapUnit === sap && own.emetUnit === emet) return own.factor;
+  return factors.same[`${sap}|${emet}`] ? 1 : null;
+}
+export const validFactor = (n: unknown): n is number => typeof n === "number" && n > 0 && n <= 100000;
+/** จำการแปลงหน่วย  allItems + factor 1 = สองหน่วยนี้คือหน่วยเดียวกันสำหรับพัสดุทุกรายการ */
+export async function saveFactor(code: string, sapUnit: string, emetUnit: string | null, factor: number, allItems: boolean) {
+  const factors = await loadFactors();
+  if (allItems && factor === 1) {
+    factors.same[`${norm(sapUnit)}|${norm(emetUnit)}`] = true;
+    delete factors.items[norm(code)];
+  } else {
+    factors.items[norm(code)] = { sapUnit: norm(sapUnit), emetUnit: norm(emetUnit), factor };
+  }
+  await writeKey(FACTORS_KEY, factors);
+  logAudit({
+    action: "SAP_UNIT_FACTOR", entityType: "inventory", entityId: code,
+    detail: `แปลงหน่วย SAP: 1 ${sapUnit || "(ว่าง)"} = ${factor} ${emetUnit || "(ว่าง)"}${allItems && factor === 1 ? " (ทุกพัสดุ)" : ""}`,
+  });
+}
