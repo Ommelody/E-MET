@@ -3,7 +3,8 @@ import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { getPublicUrl, uploadFile, deleteFile } from "../lib/storage";
 import { generateDailyTransactionId } from "../lib/ids";
-import { changeStock, recordTransaction } from "../lib/transactions";
+import { changeStock, isActiveItem, recordTransaction } from "../lib/transactions";
+import { logAudit } from "../lib/audit";
 
 export const inventoryRouter = Router();
 
@@ -11,9 +12,7 @@ export const inventoryRouter = Router();
 inventoryRouter.get("/", async (_req, res) => {
   const { data, error } = await db
     .from("inventory")
-    .select(
-      "id,code,name,category,unit,quantity,min_quantity,max_issue_quantity,unit_price,location,created_at,updated_at,catalog(image_path)"
-    )
+    .select("*,catalog(image_path)")
     .order("name", { ascending: true });
   if (error) return res.status(500).json({ error: error.message });
 
@@ -28,6 +27,7 @@ inventoryRouter.get("/", async (_req, res) => {
     maxIssueQuantity: it.max_issue_quantity,
     unitPrice: it.unit_price,
     location: it.location || "",
+    active: isActiveItem(it),
     createdAt: it.created_at,
     updatedAt: it.updated_at,
     imageUrl: it.catalog?.image_path ? getPublicUrl("catalog-images", it.catalog.image_path) : null,
@@ -43,7 +43,7 @@ inventoryRouter.get("/search", async (req, res) => {
   if (q.length < 1) return res.json([]);
   const { data, error } = await db
     .from("inventory")
-    .select("id,code,name,unit,quantity,min_quantity,location")
+    .select("*")
     .or(`code.ilike.%${q}%,name.ilike.%${q}%`)
     .order("code", { ascending: true })
     .limit(8);
@@ -57,6 +57,7 @@ inventoryRouter.get("/search", async (req, res) => {
       quantity: it.quantity ?? 0,
       minQuantity: it.min_quantity ?? 0,
       location: it.location || "",
+      active: isActiveItem(it),
     }))
   );
 });
@@ -67,9 +68,7 @@ inventoryRouter.get("/:id", async (req, res) => {
   if (!/^\d+$/.test(id)) return res.status(400).json({ error: "รหัสไม่ถูกต้อง" });
   const { data: it, error } = await db
     .from("inventory")
-    .select(
-      "id,code,name,category,unit,quantity,min_quantity,max_issue_quantity,unit_price,location,updated_at,catalog(image_path)"
-    )
+    .select("*,catalog(image_path)")
     .eq("id", id)
     .maybeSingle();
   if (error) return res.status(500).json({ error: error.message });
@@ -86,6 +85,7 @@ inventoryRouter.get("/:id", async (req, res) => {
     maxIssueQuantity: it.max_issue_quantity,
     unitPrice: it.unit_price ?? 0,
     location: it.location || "",
+    active: isActiveItem(it),
     updatedAt: it.updated_at,
     imageUrl: cat?.image_path ? getPublicUrl("catalog-images", cat.image_path) : null,
   });
@@ -148,6 +148,31 @@ inventoryRouter.put("/:id", async (req, res) => {
       ? res.status(409).json({ error: "ยอดคงเหลือเปลี่ยนไประหว่างที่เปิดหน้านี้ กรุณาปิดแล้วเปิดรายการใหม่ก่อนแก้ยอด" })
       : res.status(404).json({ error: "ไม่พบวัสดุ" });
   }
+  res.json({ success: true });
+});
+
+// ── ติ๊ก Inactive / กลับมาใช้งาน ────────────────────────────────
+// Inactive = เบิกใหม่ไม่ได้ และไม่นับในรายการต้องสั่งซื้อ แต่ยอดคงเหลือและประวัติยังอยู่ครบ
+inventoryRouter.put("/:id/active", async (req, res) => {
+  if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
+  const active = req.body?.active;
+  if (typeof active !== "boolean") return res.status(400).json({ error: "ข้อมูลไม่ถูกต้อง" });
+  const { data, error } = await db
+    .from("inventory")
+    .update({ is_active: active, updated_at: new Date().toISOString() })
+    .eq("id", req.params.id)
+    .select("code,name");
+  if (error) {
+    const missing = error.code === "PGRST204" || error.code === "42703"; // ยังไม่มีคอลัมน์ is_active
+    return res.status(missing ? 409 : 500).json({
+      error: missing ? "ฐานข้อมูลนี้ยังไม่พร้อม กรุณารันไฟล์ supabase-inventory-active.sql ใน Supabase ก่อน" : error.message,
+    });
+  }
+  if (!data?.length) return res.status(404).json({ error: "ไม่พบวัสดุ" });
+  logAudit({
+    action: active ? "ITEM_ACTIVE" : "ITEM_INACTIVE", entityType: "inventory", entityId: data[0].code,
+    detail: `${active ? "กลับมาใช้งาน" : "ตั้งเป็น Inactive"}: ${data[0].name}`,
+  });
   res.json({ success: true });
 });
 

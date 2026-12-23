@@ -63,6 +63,7 @@ export const inventoryApi = {
   get: (id: string) => request<any>(`/inventory/${id}`),
   create: (body: any) => request<any>("/inventory", { method: "POST", body: JSON.stringify(body) }),
   update: (id: string, body: any) => request<any>(`/inventory/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  setActive: (id: string, active: boolean) => request<any>(`/inventory/${id}/active`, { method: "PUT", body: JSON.stringify({ active }) }),
   remove: (id: string) => request<any>(`/inventory/${id}`, { method: "DELETE" }),
   uploadImage: (id: string, base64: string, mimeType: string) =>
     request<any>(`/inventory/${id}/image`, { method: "POST", body: JSON.stringify({ base64, mimeType }) }),

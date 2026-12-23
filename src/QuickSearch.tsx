@@ -5,7 +5,7 @@ import { inventoryApi } from "./lib/api";
 import { Modal } from "./ui";
 import { fmtBaht, fmtDateTime } from "./lib/format";
 
-interface Hit { id: string; code: string; name: string; unit: string; quantity: number; minQuantity: number; location: string; }
+interface Hit { id: string; code: string; name: string; unit: string; quantity: number; minQuantity: number; location: string; active: boolean; }
 
 const DEBOUNCE_MS = 300;
 const cache = new Map<string, Hit[]>(); // จำผลค้นหาในรอบนี้ ลดการยิง API ซ้ำ
@@ -95,7 +95,7 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
       <ul className="m-0 max-h-[60vh] list-none overflow-y-auto p-1.5">
         {hits.map((h, i) => {
           const out = h.quantity <= 0;
-          const low = !out && h.minQuantity > 0 && h.quantity <= h.minQuantity;
+          const low = h.active && !out && h.minQuantity > 0 && h.quantity <= h.minQuantity;
           return (
             <li key={h.id} onMouseEnter={() => setActive(i)} onClick={() => openDetail(h)} role="button" tabIndex={-1} title="ดูรายละเอียด"
               className={`flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2.5 ${active === i ? "bg-brand-50" : ""}`}>
@@ -108,7 +108,7 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
               </div>
               <div className="shrink-0 text-right">
                 <div className={`text-[15px] font-bold tabular-nums ${out ? "text-rose-600" : low ? "text-amber-600" : "text-brand-800"}`}>{h.quantity.toLocaleString("th-TH")}</div>
-                <div className="text-[11px] text-slate-400">{out ? "หมด" : low ? "ใกล้หมด" : "คงเหลือ"} · {h.unit || "-"}</div>
+                <div className="text-[11px] text-slate-400">{!h.active ? "Inactive" : out ? "หมด" : low ? "ใกล้หมด" : "คงเหลือ"} · {h.unit || "-"}</div>
               </div>
             </li>
           );
@@ -202,8 +202,8 @@ function ItemDetail({ hit, onClose, onOpenInventory }: { hit: Hit; onClose: () =
 
   const it = { ...hit, ...(d || {}) } as Partial<Detail> & Hit;
   const out = it.quantity <= 0;
-  const low = !out && it.minQuantity > 0 && it.quantity <= it.minQuantity;
-  const status = out ? { t: "หมด", c: "bg-rose-50 text-rose-700" } : low ? { t: "ใกล้หมด", c: "bg-amber-50 text-amber-700" } : { t: "พร้อมเบิก", c: "bg-brand-50 text-brand-800" };
+  const low = it.active && !out && it.minQuantity > 0 && it.quantity <= it.minQuantity;
+  const status = !it.active ? { t: "Inactive (เบิกไม่ได้)", c: "bg-slate-200 text-slate-600" } : out ? { t: "หมด", c: "bg-rose-50 text-rose-700" } : low ? { t: "ใกล้หมด", c: "bg-amber-50 text-amber-700" } : { t: "พร้อมเบิก", c: "bg-brand-50 text-brand-800" };
   const loadingVal = <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-100 align-middle" />;
   const v = (x: any) => (d ? x : err ? "-" : loadingVal);
 

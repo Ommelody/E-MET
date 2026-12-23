@@ -3,6 +3,7 @@ import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
 import { generateRequisitionId, generateGoodsIssueId } from "../lib/ids";
 import { applyInventoryDeltas } from "./inventory";
+import { isActiveItem } from "../lib/transactions";
 import { mapRequisitionRow, mapItemRow, docViewUrl } from "../lib/mappers";
 import {
   generateRequisitionFormPDF,
@@ -29,13 +30,14 @@ async function createRequisition(reqData: any, itemsData: any[]) {
 
   const itemIds = itemsData.map((i) => i.itemId);
   const { data: invRows } = itemIds.length
-    ? await db.from("inventory").select("id,code,name,unit,unit_price,location,quantity,max_issue_quantity").in("id", itemIds)
+    ? await db.from("inventory").select("*").in("id", itemIds)
     : { data: [] as any[] };
   const invMap: Record<string, any> = {};
   (invRows ?? []).forEach((r: any) => (invMap[r.id.toString()] = r));
   for (const it of itemsData) {
     const inv = invMap[it.itemId.toString()];
     if (!inv) throw new Error(`ไม่พบวัสดุ "${it.itemName || it.itemId}" ในคลัง (อาจถูกลบไปแล้ว) กรุณาเลือกใหม่`);
+    if (!isActiveItem(inv)) throw new Error(`"${inv.name}" ถูกตั้งเป็น Inactive แล้ว เบิกไม่ได้ กรุณานำออกจากรายการ`);
     const max = inv.max_issue_quantity;
     if (max != null && max > 0 && parseInt(it.quantity) > max) throw new Error(`"${inv.name}" เบิกได้สูงสุด ${max} ${inv.unit || ""} ต่อครั้ง`);
   }

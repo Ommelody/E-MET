@@ -40,6 +40,12 @@ export async function recordTransaction(tx: TxnInput) {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * พัสดุยังใช้งานอยู่หรือไม่ (false = ถูกติ๊ก Inactive)
+ * อ่านแถวด้วย select("*") เพื่อให้ฐานข้อมูลที่ยังไม่ได้รัน supabase-inventory-active.sql ทำงานต่อได้ (ถือว่าใช้งานทุกรายการ)
+ */
+export const isActiveItem = (row: any) => row?.is_active !== false;
+
 /** ประเภท log ของการปรับยอดจากการตรวจนับสต๊อก */
 export const STOCK_COUNT_TYPE = "Stock Count Adjustment";
 

@@ -1,5 +1,6 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
+import { isActiveItem } from "../lib/transactions";
 
 /**
  * ตัวเลขแจ้งเตือนบนเมนู (sidebar / เมนูมือถือ)
@@ -68,14 +69,14 @@ async function countSapReceipts(): Promise<number> {
   return error ? 0 : count || 0;
 }
 
-// วัสดุที่คงเหลือ <= จุดสั่งซื้อขั้นต่ำ (นิยามเดียวกับแดชบอร์ด) — PostgREST เทียบ 2 คอลัมน์ไม่ได้ จึงดึงเฉพาะ 2 คอลัมน์มานับ
+// วัสดุที่คงเหลือ <= จุดสั่งซื้อขั้นต่ำ (นิยามเดียวกับแดชบอร์ด) — PostgREST เทียบ 2 คอลัมน์ไม่ได้ จึงดึงมานับเอง (ไม่นับรายการ Inactive)
 async function countLowStock(): Promise<number> {
   let n = 0;
   const size = 1000;
   for (let from = 0; ; from += size) {
-    const { data, error } = await db.from("inventory").select("quantity,min_quantity").order("id").range(from, from + size - 1);
+    const { data, error } = await db.from("inventory").select("*").order("id").range(from, from + size - 1);
     if (error) throw new Error(error.message);
-    (data ?? []).forEach((i: any) => { if ((i.quantity || 0) <= (i.min_quantity || 0)) n++; });
+    (data ?? []).forEach((i: any) => { if (isActiveItem(i) && (i.quantity || 0) <= (i.min_quantity || 0)) n++; });
     if (!data || data.length < size) break;
   }
   return n;

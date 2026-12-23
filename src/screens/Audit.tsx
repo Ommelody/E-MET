@@ -20,6 +20,8 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   SAP_RECEIPT_SETTINGS: { label: "ตั้งค่าใบรับ SAP", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },
+  ITEM_INACTIVE: { label: "ตั้งวัสดุเป็น Inactive", icon: XCircle, color: "#475569", bg: "#e2e8f0" },
+  ITEM_ACTIVE: { label: "วัสดุกลับมาใช้งาน", icon: CheckCircle2, color: "#15803d", bg: "#dcfce7" },
   REGISTER: { label: "สมัครใช้งาน", icon: UserPlus, color: "#a16207", bg: "#fef9c3" },
   APPROVE_USER: { label: "อนุมัติผู้ใช้", icon: UserCheck, color: "#15803d", bg: "#dcfce7" },
   ACTIVATE_USER: { label: "เปิดใช้งานผู้ใช้", icon: UserCheck, color: "#15803d", bg: "#dcfce7" },

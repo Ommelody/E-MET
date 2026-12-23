@@ -9,6 +9,8 @@ import type { User } from "../types";
 
 const empty = { code: "", name: "", category: "", unit: "", quantity: "0", minQuantity: "0", maxIssueQuantity: "", unitPrice: "0", location: "" };
 
+const InactiveTag = () => <span className="ml-1.5 inline-block rounded-full bg-slate-200 px-2 py-0.5 align-middle text-[10.5px] font-semibold text-slate-600">Inactive</span>;
+
 export default function Inventory({ user }: { user: User }) {
   const toast = useToast();
   const canEdit = ["Admin", "Manager", "Staff"].includes(user.role);
@@ -16,6 +18,8 @@ export default function Inventory({ user }: { user: User }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [status, setStatus] = useState<"" | "active" | "inactive">("");
+  const [toggling, setToggling] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [form, setForm] = useState(empty);
@@ -39,9 +43,12 @@ export default function Inventory({ user }: { user: User }) {
     return items.filter((i) => {
       const matchQ = !q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q) || (i.location || "").toLowerCase().includes(q);
       const matchC = !category || i.category === category;
-      return matchQ && matchC;
+      // ผู้ใช้ทั่วไปไม่เห็นรายการ Inactive เพราะเบิกไม่ได้
+      const matchS = canEdit ? !status || i.active === (status === "active") : i.active;
+      return matchQ && matchC && matchS;
     });
-  }, [items, search, category]);
+  }, [items, search, category, status, canEdit]);
+  const inactiveCount = useMemo(() => items.filter((i) => !i.active).length, [items]);
 
   const openAdd = () => { setEditing(null); setForm(empty); setImageFile(null); setModalOpen(true); };
   const openEdit = (it: any) => {
@@ -77,6 +84,17 @@ export default function Inventory({ user }: { user: User }) {
     } catch (e: any) {
       toast.push({ type: "error", msg: e.message });
     } finally { setSaving(false); }
+  };
+
+  const toggleActive = async (it: any) => {
+    const active = !it.active;
+    setToggling(it.id);
+    try {
+      await inventoryApi.setActive(it.id, active);
+      setItems((cur) => cur.map((i) => (i.id === it.id ? { ...i, active } : i)));
+      toast.push({ type: "success", msg: active ? `"${it.name}" กลับมาใช้งานแล้ว` : `ตั้ง "${it.name}" เป็น Inactive แล้ว เบิกใหม่ไม่ได้` });
+    } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
+    finally { setToggling(null); }
   };
 
   const remove = async (it: any) => {
@@ -116,7 +134,7 @@ export default function Inventory({ user }: { user: User }) {
 
   return (
     <div>
-      <PageHeader title="คลังพัสดุ" subtitle={`ทั้งหมด ${fmtNumber(items.length)} รายการ`}
+      <PageHeader title="คลังพัสดุ" subtitle={canEdit ? `ทั้งหมด ${fmtNumber(items.length)} รายการ${inactiveCount ? ` · Inactive ${fmtNumber(inactiveCount)} รายการ` : ""}` : `ทั้งหมด ${fmtNumber(items.length - inactiveCount)} รายการ`}
         action={canEdit && <Button onClick={openAdd}><Plus className="h-4 w-4" />เพิ่มวัสดุ</Button>} />
 
       <Card className="mb-4 p-4">
@@ -130,6 +148,13 @@ export default function Inventory({ user }: { user: User }) {
             <option value="">ทุกหมวดหมู่</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
+          {canEdit && (
+            <select className={inputClass + " col-span-2 min-w-0 sm:max-w-[160px]"} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="สถานะ">
+              <option value="">ทุกสถานะ</option>
+              <option value="active">ใช้งาน</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          )}
         </div>
       </Card>
 
@@ -140,17 +165,17 @@ export default function Inventory({ user }: { user: User }) {
           <>
           <CardList>
             {filtered.map((it) => {
-              const low = it.quantity <= it.minQuantity;
+              const low = it.active && it.quantity <= it.minQuantity;
               return (
                 <ListCard key={it.id}>
-                  <div className="flex gap-3">
+                  <div className={`flex gap-3 ${it.active ? "" : "opacity-55"}`}>
                     {it.imageUrl ? (
                       <img src={it.imageUrl} alt="" onClick={() => setLightbox(it.imageUrl)} className="h-14 w-14 shrink-0 cursor-zoom-in rounded-lg object-cover" />
                     ) : (
                       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-5 w-5" /></div>
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold leading-snug text-slate-700">{it.name}</div>
+                      <div className="text-sm font-semibold leading-snug text-slate-700">{it.name}{!it.active && <InactiveTag />}</div>
                       <div className="font-mono text-[11px] text-slate-400">{it.code}</div>
                       <div className="mt-0.5 truncate text-[11px] text-slate-400">{[it.category, it.location].filter(Boolean).join(" · ") || "-"}</div>
                     </div>
@@ -167,7 +192,10 @@ export default function Inventory({ user }: { user: User }) {
                     </div>
                   </div>
                   {canEdit && (
-                    <div className="mt-2.5 flex justify-end gap-1.5">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+                      <label className="mr-auto flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600">
+                        <input type="checkbox" className="h-5 w-5 cursor-pointer accent-brand" checked={!it.active} disabled={toggling === it.id} onChange={() => toggleActive(it)} />Inactive
+                      </label>
                       <Button size="sm" variant="outline" onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)"><Tag className="h-4 w-4" />ป้าย QR</Button>
                       <Button size="sm" variant="outline" onClick={() => openEdit(it)}><Pencil className="h-4 w-4" />แก้ไข</Button>
                       {user.role === "Admin" && <Button size="sm" variant="outline" className="text-rose-600" onClick={() => remove(it)} aria-label="ลบ"><Trash2 className="h-4 w-4" /></Button>}
@@ -186,14 +214,15 @@ export default function Inventory({ user }: { user: User }) {
                   <th className="px-4 py-3 text-center">คงเหลือ</th>
                   <th className="px-4 py-3 text-right">ราคา/หน่วย</th>
                   <th className="px-4 py-3">ที่ตั้ง</th>
+                  {canEdit && <th className="px-4 py-3 text-center">Inactive</th>}
                   {canEdit && <th className="px-4 py-3 text-right">จัดการ</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {filtered.map((it) => {
-                  const low = it.quantity <= it.minQuantity;
+                  const low = it.active && it.quantity <= it.minQuantity;
                   return (
-                    <tr key={it.id} className="hover:bg-slate-50/50">
+                    <tr key={it.id} className={it.active ? "hover:bg-slate-50/50" : "bg-slate-50/70 [&>td:not(.keep)]:opacity-55"}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           {it.imageUrl ? (
@@ -202,7 +231,7 @@ export default function Inventory({ user }: { user: User }) {
                             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-4 w-4" /></div>
                           )}
                           <div>
-                            <div className="font-medium text-slate-700">{it.name}</div>
+                            <div className="font-medium text-slate-700">{it.name}{!it.active && <InactiveTag />}</div>
                             <div className="font-mono text-[11px] text-slate-400">{it.code}</div>
                           </div>
                         </div>
@@ -216,7 +245,13 @@ export default function Inventory({ user }: { user: User }) {
                       <td className="px-4 py-3 text-right font-medium text-slate-700">{fmtBaht(it.unitPrice)}</td>
                       <td className="px-4 py-3 text-slate-500">{it.location || "-"}</td>
                       {canEdit && (
-                        <td className="px-4 py-3">
+                        <td className="keep px-4 py-3 text-center">
+                          <input type="checkbox" className="h-[18px] w-[18px] cursor-pointer accent-brand align-middle" checked={!it.active} disabled={toggling === it.id} onChange={() => toggleActive(it)}
+                            aria-label={`Inactive: ${it.name}`} title={it.active ? "ติ๊กเพื่อไม่ให้เบิกรายการนี้" : "เอาติ๊กออกเพื่อกลับมาใช้งาน"} />
+                        </td>
+                      )}
+                      {canEdit && (
+                        <td className="keep px-4 py-3">
                           <div className="flex justify-end gap-1">
                             <button onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-sky-50 hover:text-sky-600"><Tag className="h-4 w-4" /></button>
                             <button onClick={() => openEdit(it)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
@@ -275,7 +310,7 @@ export default function Inventory({ user }: { user: User }) {
             <div className="flex items-center gap-3">
               {scanned.imageUrl ? <img src={scanned.imageUrl} alt="" className="h-16 w-16 rounded-lg object-cover" /> : <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageOff className="h-6 w-6" /></div>}
               <div>
-                <div className="text-base font-bold text-slate-800">{scanned.name}</div>
+                <div className="text-base font-bold text-slate-800">{scanned.name}{!scanned.active && <InactiveTag />}</div>
                 <div className="font-mono text-xs text-slate-400">{scanned.code}</div>
               </div>
             </div>
