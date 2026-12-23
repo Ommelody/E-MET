@@ -43,9 +43,33 @@ export async function recordTransaction(tx: TxnInput) {
 /** ประเภท log ของการปรับยอดจากการตรวจนับสต๊อก */
 export const STOCK_COUNT_TYPE = "Stock Count Adjustment";
 
+/** ประเภท log ของการลดยอดเมื่อใบรับสินค้าถูกยกเลิกหรือคืนใน SAP (บันทึกโดยฟังก์ชัน sap_receipts_post ในฐานข้อมูล) */
+export const RECEIPT_REVERSAL_TYPE = "Goods Receipt Reversal";
+
 /** log นี้ทำให้สต๊อกเพิ่ม (รับเข้า หรือปรับยอดตรวจนับเป็นบวก) หรือไม่ */
 export function isInbound(l: { type?: string; quantity_change?: number }) {
   return l.type === "Goods Receipt" || (l.type === STOCK_COUNT_TYPE && (l.quantity_change || 0) > 0);
+}
+
+/**
+ * เปลี่ยนยอดคงเหลือ 1 รายการ คืนแถวหลังเปลี่ยน (null = ไม่พบวัสดุ)
+ * บันทึกเฉพาะเมื่อยอดยังเป็นค่าที่เพิ่งอ่าน ถ้ามีคนอื่นเปลี่ยนไปก่อน (เช่น ระบบรับของจาก SAP) จะอ่านใหม่แล้วคำนวณอีกครั้ง
+ */
+export async function changeStock(itemId: string | number, change: number, extra: Record<string, unknown> = {}) {
+  for (let i = 0; i < 5; i++) {
+    const { data: inv, error } = await db.from("inventory").select("quantity").eq("id", itemId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!inv) return null;
+    const { data, error: upErr } = await db
+      .from("inventory")
+      .update({ ...extra, quantity: Math.max(0, (inv.quantity || 0) + change), updated_at: new Date().toISOString() })
+      .eq("id", itemId)
+      .eq("quantity", inv.quantity)
+      .select("id,quantity,unit_price,code,name,unit");
+    if (upErr) throw new Error(upErr.message);
+    if (data?.length) return data[0];
+  }
+  throw new Error("ยอดคงเหลือกำลังถูกแก้ไขพร้อมกัน กรุณาลองใหม่");
 }
 
 /**

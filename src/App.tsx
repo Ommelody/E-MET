@@ -266,6 +266,7 @@ export default function App() {
     }
     if (id === "history") return { n: tab === "history" ? 0 : badges.history, title: `ใบเบิกของคุณมีความคืบหน้า ${badges.history} ใบ` };
     if (id === "admin") return { n: badges.pendingUsers || 0, title: `ผู้สมัครใหม่รออนุมัติ ${badges.pendingUsers || 0} คน` };
+    if (id === "goods-receipt") return { n: badges.sapReceipts || 0, title: `ใบรับจาก SAP รอจัดการ ${badges.sapReceipts || 0} รายการ` };
     if (id === "inventory") return { n: badges.lowStock || 0, tone: "bg-amber-500", title: `วัสดุต่ำกว่าจุดสั่งซื้อขั้นต่ำ ${badges.lowStock || 0} รายการ` };
     return { n: 0 };
   };
@@ -371,7 +372,7 @@ export default function App() {
       case "history": return <History user={user} onChat={openReqChat} />;
       case "approvals": return <Approvals user={user} onChat={openReqChat} />;
       case "chat": return <Chat user={user} target={chatTarget} onTargetHandled={() => setChatTarget(null)} onUnreadChange={setChatUnread} />;
-      case "goods-receipt": return <GoodsReceipt user={user} />;
+      case "goods-receipt": return <GoodsReceipt user={user} sapWaiting={(badges?.sapReceipts || 0) > 0} />;
       case "stock-count": return <StockCount user={user} />;
       case "sap-stock": return <SapStock user={user} onOpenSettings={() => { go("connections"); setConnectionsTab("sap"); }} />;
       case "movement": return <Movement />;

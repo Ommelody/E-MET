@@ -13,12 +13,13 @@
  * ค่าการเชื่อมต่อ SAP (แท็บ "DI API SAP" ในการเชื่อมต่อระบบ) เก็บใน key "sap_settings" ตัวกลางมาอ่านที่ GET /config
  * E-MET ไม่เก็บและไม่ขอรหัสผ่าน SAP — อยู่ในเครื่อง Windows ที่รันตัวกลางเท่านั้น
  */
-import { Router, requireRole, type Req, type Res } from "../lib/router";
+import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
+import { allInventory, CONNECTOR_KEY, hex, readKey, requireConnector, sha256, text, writeKey, type ConnectorInfo } from "../lib/sapConnector";
+import { receiptsForConnector } from "./sapReceipts";
 
 const STOCK_KEY = "sap_stock";
-const CONNECTOR_KEY = "sap_connector";
 const SETTINGS_KEY = "sap_settings";
 const STATUS_KEY = "sap_status";
 const HEARTBEAT_KEY = "sap_heartbeat";
@@ -28,7 +29,6 @@ const TEST_TTL_MS = 10 * 60_000;
 const SQL_VERSIONS = ["auto", "2019", "2017", "2016", "2014", "2012"];
 /** จำกัดขนาดต่อครั้ง เพื่อไม่ให้เกินเวลา CPU ของ Workers Free */
 const MAX_ITEMS = 5000;
-const PAGE = 1000; // จำนวนแถวสูงสุดต่อครั้งของ Supabase Data API
 
 /** [รหัส, ชื่อ, หน่วยนับคลัง, คงเหลือ, จองแล้ว, กำลังสั่งซื้อ] */
 type SapRow = [string, string, string, number, number, number];
@@ -40,13 +40,6 @@ interface Snapshot {
   receivedAt: string; // เวลาที่ E-MET ได้รับ
   items: SapRow[];
 }
-interface ConnectorInfo {
-  tokenHash: string;
-  hint: string;
-  createdAt: string;
-  createdBy: string;
-}
-
 interface SapSettings {
   dbServer: string;
   sldServer: string;
@@ -83,7 +76,6 @@ interface TestRequest {
 const isPending = (t: TestRequest | null): t is TestRequest =>
   !!t && !t.doneAt && Date.now() - new Date(t.at).getTime() < TEST_TTL_MS;
 
-const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 function readSettings(v: any): SapSettings {
   return {
     dbServer: text(v?.dbServer, 100), sldServer: text(v?.sldServer, 100), company: text(v?.company, 100),
@@ -93,52 +85,16 @@ function readSettings(v: any): SapSettings {
   };
 }
 
-async function readKey<T>(key: string): Promise<T | null> {
-  const { data, error } = await db.from("app_settings").select("value").eq("key", key).maybeSingle();
-  if (error) throw new Error(error.message);
-  return ((data as any)?.value as T) ?? null;
-}
-async function writeKey(key: string, value: unknown) {
-  const { error } = await db
-    .from("app_settings")
-    .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
-  if (error) throw new Error(error.message);
-}
-
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const sha256 = async (s: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
-
-/** ตรวจรหัสเชื่อมต่อของโปรแกรมตัวกลาง — ไม่ผ่านจะตอบ 401 แล้วคืน false */
-async function requireConnector(req: Req, res: Res): Promise<boolean> {
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (token) {
-    const info = await readKey<ConnectorInfo>(CONNECTOR_KEY);
-    if (info?.tokenHash && info.tokenHash === (await sha256(token))) return true;
-  }
-  res.status(401).json({ error: "รหัสเชื่อมต่อไม่ถูกต้องหรือถูกยกเลิกแล้ว" });
-  return false;
-}
-
-/** อ่านตาราง inventory ทั้งหมดทีละหน้า */
-async function allInventory(columns: string): Promise<any[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db.from("inventory").select(columns).order("id").range(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) return out;
-  }
-}
-
 // เส้นทางของตัวกลาง (/config, /codes, /sync, /status) ประกาศเป็นสาธารณะใน app.ts และตรวจรหัสเชื่อมต่อเอง
 export const sapStockRouter = Router().allow("Admin", "Manager", "Staff");
 
-// GET /config?command= — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง) + คำขอทดสอบที่ค้างอยู่
+// GET /config?command= — ค่าการเชื่อมต่อ SAP ที่บันทึกใน E-MET (null = ให้ใช้ config.ini ในเครื่อง) + ช่วงใบรับที่ต้องดึง + คำขอทดสอบที่ค้างอยู่
 // ทุกครั้งที่ตัวกลางเรียก ถือเป็นสัญญาณว่ายังทำงานอยู่
 sapStockRouter.get("/config", async (req, res) => {
   if (!(await requireConnector(req, res))) return;
-  const [settings, test, last] = await Promise.all([
+  const [settings, receipts, test, last] = await Promise.all([
     readKey<SapSettings>(SETTINGS_KEY),
+    receiptsForConnector(),
     readKey<TestRequest>(TEST_KEY),
     readKey<Heartbeat>(HEARTBEAT_KEY),
   ]);
@@ -148,7 +104,7 @@ sapStockRouter.get("/config", async (req, res) => {
     autoAt: req.query.command === "auto" ? at : last?.autoAt ?? null,
   };
   await writeKey(HEARTBEAT_KEY, beat);
-  res.json({ settings, testId: isPending(test) ? test.id : null });
+  res.json({ settings, receipts, testId: isPending(test) ? test.id : null });
 });
 
 // POST /status — ตัวกลางรายงานผลการทำงานครั้งล่าสุด (สำเร็จหรือไม่ เพราะอะไร)

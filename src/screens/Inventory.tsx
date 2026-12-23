@@ -68,7 +68,7 @@ export default function Inventory({ user }: { user: User }) {
     setSaving(true);
     try {
       let id = editing?.id;
-      if (editing) await inventoryApi.update(editing.id, form);
+      if (editing) await inventoryApi.update(editing.id, { ...form, originalQuantity: editing.quantity });
       else { const r = await inventoryApi.create(form); id = r.id; }
       if (imageFile && id) await inventoryApi.uploadImage(id, imageFile.base64, imageFile.mime);
       toast.push({ type: "success", msg: editing ? "แก้ไขวัสดุสำเร็จ" : "เพิ่มวัสดุสำเร็จ" });
@@ -105,7 +105,7 @@ export default function Inventory({ user }: { user: User }) {
     try {
       await inventoryApi.update(scanned.id, {
         code: scanned.code, name: scanned.name, category: scanned.category, unit: scanned.unit,
-        quantity: q, minQuantity: scanned.minQuantity,
+        quantity: q, originalQuantity: scanned.quantity, minQuantity: scanned.minQuantity,
         maxIssueQuantity: scanned.maxIssueQuantity ?? "", unitPrice: scanned.unitPrice, location: scanned.location,
       });
       toast.push({ type: "success", msg: "ปรับปรุงสต๊อกสำเร็จ" });

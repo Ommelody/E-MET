@@ -28,6 +28,7 @@ const TABLES = [
   "requisitions",
   "requisition_items",
   "transaction_logs",
+  "sap_receipt_lines",
   "id_counters",
   "app_settings",
   "audit_logs",

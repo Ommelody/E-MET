@@ -3,7 +3,7 @@ import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { getPublicUrl, uploadFile, deleteFile } from "../lib/storage";
 import { generateDailyTransactionId } from "../lib/ids";
-import { recordTransaction } from "../lib/transactions";
+import { changeStock, recordTransaction } from "../lib/transactions";
 
 export const inventoryRouter = Router();
 
@@ -121,24 +121,33 @@ inventoryRouter.post("/", async (req, res) => {
 inventoryRouter.put("/:id", async (req, res) => {
   if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const b = req.body ?? {};
-  const { data, error } = await db
+  const quantity = parseInt(b.quantity) || 0;
+  // ยอดตอนที่เปิดฟอร์ม — ไม่ได้แก้ยอดก็ไม่เขียนทับ เพราะระหว่างเปิดฟอร์มอาจมีการรับหรือจ่าย
+  const opened = b.originalQuantity == null ? null : Number(b.originalQuantity);
+  let q = db
     .from("inventory")
     .update({
       code: b.code,
       name: b.name,
       category: b.category,
       unit: b.unit,
-      quantity: parseInt(b.quantity) || 0,
+      ...(quantity === opened ? {} : { quantity }),
       min_quantity: parseInt(b.minQuantity) || 0,
       max_issue_quantity: b.maxIssueQuantity === "" || b.maxIssueQuantity == null ? null : parseInt(b.maxIssueQuantity),
       unit_price: parseFloat(b.unitPrice) || 0,
       location: b.location || "",
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id)
-    .select("id");
+    .eq("id", req.params.id);
+  const changesStock = opened != null && quantity !== opened;
+  if (changesStock) q = q.eq("quantity", opened);
+  const { data, error } = await q.select("id");
   if (error) return res.status(500).json({ error: error.message });
-  if (!data || data.length === 0) return res.status(404).json({ error: "ไม่พบวัสดุ" });
+  if (!data || data.length === 0) {
+    return changesStock
+      ? res.status(409).json({ error: "ยอดคงเหลือเปลี่ยนไประหว่างที่เปิดหน้านี้ กรุณาปิดแล้วเปิดรายการใหม่ก่อนแก้ยอด" })
+      : res.status(404).json({ error: "ไม่พบวัสดุ" });
+  }
   res.json({ success: true });
 });
 
@@ -202,15 +211,9 @@ export async function applyInventoryDeltas(deltas: InventoryDelta[]) {
   if (!deltas || deltas.length === 0) return;
   for (const upd of deltas) {
     if (!upd.quantityChange) continue;
-    const { data: inv } = await db
-      .from("inventory")
-      .select("id,quantity,unit_price,code,name,unit")
-      .eq("id", upd.itemId)
-      .maybeSingle();
+    const inv = await changeStock(upd.itemId, upd.quantityChange);
     if (!inv) continue;
-
-    const newQty = Math.max(0, (inv.quantity || 0) + upd.quantityChange);
-    await db.from("inventory").update({ quantity: newQty, updated_at: new Date().toISOString() }).eq("id", upd.itemId);
+    const newQty = inv.quantity;
 
     if (upd.requisitionId && upd.quantityChange !== 0) {
       const noteSuffix = upd.isBackorderFulfillment

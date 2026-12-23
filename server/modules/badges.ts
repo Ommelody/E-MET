@@ -27,7 +27,7 @@ badgesRouter.get("/", async (req, res) => {
     const isStaff = STAFF_ROLES.includes(role);
     const sinceOk = since && !isNaN(Date.parse(since));
 
-    const [manager, stockPending, myUpdates, lowStock, pendingUsers, me] = await Promise.all([
+    const [manager, stockPending, myUpdates, lowStock, pendingUsers, sapReceipts, me] = await Promise.all([
       canManager ? countReq((q) => q.eq("status", "Pending Manager Approval")) : 0,
       isStaff ? countReq((q) => q.eq("status", "Pending Stock Approval")) : 0,
       // ใบเบิกของฉันที่สถานะเปลี่ยน (อนุมัติ / จ่าย / ปฏิเสธ) หลังเปิดดูประวัติครั้งล่าสุด
@@ -37,6 +37,7 @@ badgesRouter.get("/", async (req, res) => {
       isStaff && stock === "1" ? countLowStock() : null,
       // ผู้สมัครใหม่ที่รอ Admin อนุมัติ
       role === "Admin" ? countUsers((q) => q.eq("status", "pending")) : 0,
+      isStaff ? countSapReceipts() : 0,
       // สถานะบัญชีของผู้ใช้เอง — ถูกปิดการใช้งานแล้วให้หน้าเว็บออกจากระบบ
       db.from("users").select("status").eq("username", username).maybeSingle(),
     ]);
@@ -49,6 +50,7 @@ badgesRouter.get("/", async (req, res) => {
       approvals: { manager, stock: stockPending, total: manager + stockPending },
       history: myUpdates,
       pendingUsers,
+      sapReceipts,
       ...(lowStock == null ? {} : { lowStock }),
     });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
@@ -58,6 +60,12 @@ async function countUsers(build: (q: any) => any): Promise<number> {
   const { count, error } = await build(db.from("users").select("username", { count: "exact", head: true }));
   if (error) throw new Error(error.message);
   return count || 0;
+}
+
+// ใบรับจาก SAP ที่รอเจ้าหน้าที่ — ฐานที่ยังไม่ได้สร้างตารางนี้ถือว่าไม่มี (ต้องไม่ทำให้ตัวเลขเมนูอื่นหาย)
+async function countSapReceipts(): Promise<number> {
+  const { count, error } = await db.from("sap_receipt_lines").select("id", { count: "exact", head: true }).eq("is_open", true);
+  return error ? 0 : count || 0;
 }
 
 // วัสดุที่คงเหลือ <= จุดสั่งซื้อขั้นต่ำ (นิยามเดียวกับแดชบอร์ด) — PostgREST เทียบ 2 คอลัมน์ไม่ได้ จึงดึงเฉพาะ 2 คอลัมน์มานับ

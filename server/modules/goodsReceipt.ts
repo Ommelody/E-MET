@@ -1,7 +1,7 @@
 import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { generateDailyTransactionId } from "../lib/ids";
-import { recordTransaction } from "../lib/transactions";
+import { changeStock, recordTransaction } from "../lib/transactions";
 import { logAudit } from "../lib/audit";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
@@ -41,10 +41,9 @@ goodsReceiptRouter.post("/", async (req, res) => {
         updatePrice = unitPrice !== inv.unit_price;
       }
 
-      const newQty = (inv.quantity || 0) + qty;
-      const payload: any = { quantity: newQty, updated_at: new Date().toISOString() };
-      if (updatePrice) payload.unit_price = unitPrice;
-      await db.from("inventory").update(payload).eq("id", inv.id);
+      const updated = await changeStock(inv.id, qty, updatePrice ? { unit_price: unitPrice } : {});
+      if (!updated) { results.push({ itemCode: item.itemCode, success: false, message: "ไม่พบรหัสวัสดุ" }); hadError = true; continue; }
+      const newQty = updated.quantity;
 
       const txnId = await generateDailyTransactionId("GRN");
       await recordTransaction({

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, Search, PackagePlus, Upload, FileSpreadsheet, Download, Save } from "lucide-react";
+import { Plus, Trash2, Search, PackagePlus, Upload, FileSpreadsheet, Download, Save, ArrowDownToLine } from "lucide-react";
 import * as XLSX from "xlsx";
 import { inventoryApi, goodsReceiptApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
 import { Button, Card, Field, inputClass, Modal, EmptyState, PageHeader, useToast, TableWrap } from "../ui";
+import SapReceipts from "./SapReceipts";
 import type { User } from "../types";
 
 interface Line { itemId: string; itemCode: string; itemName: string; unit: string; quantity: number; unitPrice: number; currentPrice: number; }
 
-export default function GoodsReceipt({ user }: { user: User }) {
+export default function GoodsReceipt({ user, sapWaiting }: { user: User; sapWaiting: boolean }) {
   const toast = useToast();
   const [items, setItems] = useState<any[]>([]);
   const [refNo, setRefNo] = useState("");
@@ -18,7 +19,7 @@ export default function GoodsReceipt({ user }: { user: User }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [mode, setMode] = useState<"manual" | "excel">("manual");
+  const [mode, setMode] = useState<"sap" | "manual" | "excel">(sapWaiting ? "sap" : "manual");
   const [xlFile, setXlFile] = useState<File | null>(null);
   const [xlStatus, setXlStatus] = useState("");
 
@@ -103,12 +104,13 @@ export default function GoodsReceipt({ user }: { user: User }) {
     <div>
       <PageHeader title="รับวัสดุเข้าคลัง" subtitle="บันทึกการรับพัสดุเข้าสต๊อก (Goods Receipt)" />
 
-      <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:inline-grid">
-        <button onClick={() => setMode("manual")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "manual" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Save className="h-4 w-4" />กรอกด้วยตนเอง</button>
-        <button onClick={() => setMode("excel")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "excel" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><FileSpreadsheet className="h-4 w-4" />นำเข้าไฟล์ Excel</button>
+      <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 sm:inline-grid">
+        <button onClick={() => setMode("sap")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "sap" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><ArrowDownToLine className="hidden h-4 w-4 sm:block" />จาก SAP</button>
+        <button onClick={() => setMode("manual")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "manual" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Save className="hidden h-4 w-4 sm:block" />กรอกเอง</button>
+        <button onClick={() => setMode("excel")} className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${mode === "excel" ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><FileSpreadsheet className="hidden h-4 w-4 sm:block" />ไฟล์ Excel</button>
       </div>
 
-      {mode === "excel" ? (
+      {mode === "sap" ? <SapReceipts user={user} /> : mode === "excel" ? (
         <Card className="mx-auto max-w-2xl p-4 sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <span className="text-sm font-bold text-slate-700">ขั้นที่ 1: เตรียมไฟล์ตามเทมเพลต</span>
