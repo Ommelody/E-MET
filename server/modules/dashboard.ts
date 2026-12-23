@@ -1,6 +1,7 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { getSettings } from "../lib/settings";
+import { isActiveItem } from "../lib/transactions";
 
 export const dashboardRouter = Router();
 
@@ -41,11 +42,12 @@ dashboardRouter.get("/", async (req, res) => {
     const fiscalStartMonth = (await getSettings()).fiscalYearStartMonth;
     const fiscalOf = makeFiscalOf(fiscalStartMonth);
 
-    const inv = await fetchAll((a, b) => db.from("inventory").select("id,name,code,quantity,min_quantity,unit_price").order("id").range(a, b));
+    const inv = await fetchAll((a, b) => db.from("inventory").select("*").order("id").range(a, b));
     const totalItems = inv.length;
     const totalValue = inv.reduce((s: number, i: any) => s + (i.quantity || 0) * (i.unit_price || 0), 0);
-    const lowStock = inv.filter((i: any) => (i.quantity || 0) <= (i.min_quantity || 0));
-    const outOfStock = inv.filter((i: any) => (i.quantity || 0) <= 0).length;
+    // รายการ Inactive ไม่ต้องสั่งซื้อแล้ว แต่ยังนับในจำนวนและมูลค่าคลัง
+    const lowStock = inv.filter((i: any) => isActiveItem(i) && (i.quantity || 0) <= (i.min_quantity || 0));
+    const outOfStock = inv.filter((i: any) => isActiveItem(i) && (i.quantity || 0) <= 0).length;
 
     const reqs = await fetchAll((a, b) => {
       let q = db.from("requisitions").select("id,status,requested_by,created_at,updated_at,requestor_name,requestor_department,purpose").order("created_at").range(a, b);

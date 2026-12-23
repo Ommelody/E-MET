@@ -34,6 +34,7 @@
 | min_quantity | int | จุดสั่งซื้อขั้นต่ำ |
 | unit_price | numeric | ราคา/หน่วย |
 | location | text | ที่ตั้ง |
+| is_active | bool (default true) | false = Inactive เบิกใหม่ไม่ได้ (docs/supabase-inventory-active.sql) |
 | created_at | timestamptz | |
 | updated_at | timestamptz | |
 

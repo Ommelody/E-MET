@@ -24,7 +24,7 @@ export default function Requisition({ user, onDone }: { user: User; onDone: () =
   const available = useMemo(() => {
     const chosen = new Set(lines.map((l) => l.itemId));
     const q = search.trim().toLowerCase();
-    return items.filter((i) => !chosen.has(i.id) && (!q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q)));
+    return items.filter((i) => i.active && !chosen.has(i.id) && (!q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q)));
   }, [items, lines, search]);
 
   const addLine = (it: any) => {

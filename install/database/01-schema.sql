@@ -44,6 +44,7 @@ create table if not exists public.inventory (
   lead_time_days      integer,
   safety_stock        integer,
   avg_daily_usage     numeric,
+  is_active           boolean not null default true,  -- false = Inactive (เบิกใหม่ไม่ได้ ไม่นับในรายการต้องสั่งซื้อ)
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now()
 );

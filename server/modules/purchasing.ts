@@ -1,5 +1,6 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
+import { isActiveItem } from "../lib/transactions";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
 export const purchasingRouter = Router().allow("Admin", "Manager", "Staff");
@@ -35,14 +36,16 @@ purchasingRouter.get("/reorder", async (req, res) => {
     const onlyNeeded = q.onlyNeeded === "1";
 
     // 1) รายการวัสดุ
-    let invQ = db.from("inventory").select("id,code,name,category,unit,quantity,min_quantity,unit_price,location,lead_time_days,safety_stock,avg_daily_usage");
+    let invQ = db.from("inventory").select("*");
     if (category && category !== "-- All --") invQ = invQ.ilike("category", `%${category}%`);
-    const { data: inv, error } = await invQ.order("name", { ascending: true });
+    const { data, error } = await invQ.order("name", { ascending: true });
     if (error) return res.status(500).json({ error: error.message });
+
+    const inv = (data ?? []).filter(isActiveItem); // รายการ Inactive ไม่ต้องสั่งซื้อแล้ว
 
     // 2) ยอดจ่ายจริงย้อนหลังจาก transaction_logs (type = Requisition Issue)
     const since = new Date(Date.now() - lookbackDays * 86400000).toISOString();
-    const ids = (inv ?? []).map((i: any) => i.id);
+    const ids = inv.map((i: any) => i.id);
     const usage: Record<string, number> = {};
     if (ids.length) {
       const pageSize = 1000; let from = 0;
@@ -58,7 +61,7 @@ purchasingRouter.get("/reorder", async (req, res) => {
       }
     }
 
-    const rows = (inv ?? []).map((i: any) => {
+    const rows = inv.map((i: any) => {
       const adu = i.avg_daily_usage != null ? Number(i.avg_daily_usage) : (usage[i.id] || 0) / lookbackDays;
       const lead = i.lead_time_days != null ? i.lead_time_days : defLead;
       const safety = i.safety_stock != null ? i.safety_stock : Math.ceil(adu * defSafetyDays);
