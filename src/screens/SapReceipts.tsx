@@ -158,7 +158,7 @@ export default function SapReceipts({ user }: { user: User }) {
                 {l.status === "skipped" ? "ไม่รับ" : "รับแล้ว"}โดย {l.handledBy} เมื่อ {fmtDateTime(l.handledAt)}{l.note && ` · ${l.note}`}
               </div>
             )}
-            {l.problem === "noItem" && <div className="mt-1 text-xs text-amber-700">ไม่พบรหัสนี้ใน E-MET ให้เพิ่มพัสดุด้วยรหัสเดียวกันที่เมนูคลังพัสดุ แล้วกดโหลดใหม่</div>}
+            {l.problem === "noItem" && <div className="mt-1 text-xs text-amber-700">ไม่พบรหัสนี้ใน E-MET ให้นำเข้าที่เมนูพัสดุจาก SAP หรือเพิ่มด้วยรหัสเดียวกันที่เมนูคลังพัสดุ แล้วกดโหลดใหม่</div>}
             {l.problem === "unit" && <div className="mt-1 text-xs text-amber-700">หน่วยไม่ตรงกัน SAP เป็น “{l.sapUnit || "ว่าง"}” E-MET เป็น “{unit || "ว่าง"}”</div>}
             {l.problem === "fraction" && <div className="mt-1 text-xs text-amber-700">แปลงเป็น “{unit}” แล้วไม่เป็นจำนวนเต็ม ให้ตรวจการแปลงหน่วย</div>}
           </div>

@@ -1,11 +1,11 @@
-"""โปรแกรมตัวกลาง: อ่านยอดคงเหลือและใบรับสินค้าจาก SAP Business One (DI API) ส่งเข้า THAMC e-Material
+"""โปรแกรมตัวกลาง: อ่านยอดคงเหลือ ข้อมูลพัสดุ และใบรับสินค้าจาก SAP Business One (DI API) ส่งเข้า THAMC e-Material
 
 อ่านอย่างเดียว ไม่สร้างหรือแก้เอกสารใด ๆ ใน SAP
 ต้องรันบน Windows ที่ลง SAP DI API และ Python รุ่น bit เดียวกัน (64-bit)  ดูวิธีติดตั้งใน README.md
 
   python emet_sap_connector.py setup      เก็บรหัสผ่าน SAP และรหัสเชื่อมต่อ E-MET แบบเข้ารหัส
   python emet_sap_connector.py test       ทดสอบเชื่อมต่อ แสดงตัวอย่างยอด ไม่ส่งข้อมูล
-  python emet_sap_connector.py sync       อ่านยอดและใบรับสินค้าแล้วส่งเข้า E-MET หนึ่งครั้ง
+  python emet_sap_connector.py sync       อ่านยอด ข้อมูลพัสดุ และใบรับสินค้าแล้วส่งเข้า E-MET หนึ่งครั้ง
   python emet_sap_connector.py schedule   ตั้งให้ Windows ดึงยอดเองตามรอบ
   python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบ และทดสอบถ้ามีคนกดปุ่มใน E-MET (Windows เรียกให้เอง)
 
@@ -33,7 +33,7 @@ STATE_FILE = HERE / "state.json"  # จำรุ่น SQL Server ที่ต�
 REJECTED_FILE = HERE / "login_rejected.txt"  # ค่าที่ SAP ปฏิเสธการเข้าสู่ระบบ  sync จะไม่ลองค่านี้ซ้ำ
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
-VERSION = "1.3"
+VERSION = "1.4"
 TICK_MINUTES = 1  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
 
 # SAPbobsCOM.BoDataServerTypes
@@ -41,6 +41,7 @@ DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
 BO_RECORDSET = 300  # SAPbobsCOM.BoObjectTypes.BoRecordset
 CODES_PER_QUERY = 200
 RECEIPTS_PER_POST = 500
+MAX_ITEMS = 5000  # จำนวนพัสดุสูงสุดที่ E-MET รับต่อครั้ง
 # SAP ไม่ยอมให้ผู้ใช้เข้าสู่ระบบ (-132 Error during SBO user authentication, -4008 รหัสเดียวกันในบางรุ่น)
 LOGIN_REJECTED_CODES = (-132, -4008)
 
@@ -94,6 +95,8 @@ def apply_emet_settings(cfg, token, command):
         current["test_id"] = reply.get("testId")
         # วันที่เริ่มดึงใบรับสินค้า  ไม่มี = ยังไม่ได้เปิดใช้ใน E-MET
         current["receipts_since"] = (reply.get("receipts") or {}).get("since")
+        # กลุ่มพัสดุที่ให้ดึงข้อมูล  ไม่มี = E-MET รุ่นที่ยังไม่มีเมนูพัสดุจาก SAP
+        current["item_groups"] = (reply.get("items") or {}).get("groups")
     except ConnectorError as e:
         if e.http_status != 404:  # 404 = E-MET รุ่นที่ยังไม่มีแท็บตั้งค่า
             raise
@@ -240,6 +243,44 @@ def read_stock(company, warehouse, emet_codes):
     return sorted(rows.values())
 
 
+def group_key(name):
+    return "".join(name.split()).lower()
+
+
+def read_items(company, warehouse, wanted):
+    """คืน (พัสดุทุกรหัสใน Item Group ที่ชื่อตรงกับ wanted, ชื่อ Item Group ทั้งหมดใน SAP)
+
+    ชื่อกลุ่มเทียบโดยไม่สนช่องว่างและตัวพิมพ์  พัสดุที่ไม่นับสต๊อกใน SAP ไม่ดึง
+    ราคาเป็นต้นทุนเฉลี่ยของคลังนี้ต่อหน่วยนับคลัง  inactive ดูช่วงวันที่ของ Active / Inactive ใน SAP ด้วย
+    """
+    rs = company.GetBusinessObject(BO_RECORDSET)
+    rs.DoQuery("SELECT ItmsGrpCod, ItmsGrpNam FROM OITB ORDER BY ItmsGrpNam")
+    groups = {}
+    while not rs.EoF:
+        groups[int(rs.Fields.Item(0).Value)] = str(rs.Fields.Item(1).Value or "").strip()
+        rs.MoveNext()
+    keys = {group_key(name) for name in wanted}
+    codes = [code for code, name in groups.items() if group_key(name) in keys]
+    items = []
+    if codes:
+        rs = company.GetBusinessObject(BO_RECORDSET)
+        rs.DoQuery(
+            "SELECT T0.ItemCode, T0.ItemName, T0.InvntryUom, T0.ItmsGrpCod, ISNULL(T1.AvgPrice, 0), ISNULL(T1.OnHand, 0), "
+            "CASE WHEN (T0.frozenFor = 'Y' AND ISNULL(T0.frozenFrom, '19000101') <= GETDATE() "
+            "AND ISNULL(T0.frozenTo, '99991231') >= CAST(GETDATE() AS date)) "
+            "OR (T0.validFor = 'Y' AND (ISNULL(T0.validFrom, '19000101') > GETDATE() "
+            "OR ISNULL(T0.validTo, '99991231') < CAST(GETDATE() AS date))) THEN 1 ELSE 0 END "
+            f"FROM OITM T0 LEFT JOIN OITW T1 ON T1.ItemCode = T0.ItemCode AND T1.WhsCode = {sql_text(warehouse)} "
+            f"WHERE T0.InvntItem = 'Y' AND T0.ItmsGrpCod IN ({', '.join(map(str, codes))}) ORDER BY T0.ItemCode"
+        )
+        while not rs.EoF:
+            v = [rs.Fields.Item(i).Value for i in range(7)]
+            items.append([str(x or "").strip() for x in v[:3]]
+                         + [groups[int(v[3])], float(v[4] or 0), float(v[5] or 0), int(v[6] or 0)])
+            rs.MoveNext()
+    return items, sorted(set(filter(None, groups.values())))
+
+
 def read_receipts(company, warehouse, since):
     """ทุกบรรทัดของใบรับสินค้า (Goods Receipt PO) เข้าคลังนี้ตั้งแต่วันที่ since (YYYY-MM-DD)
 
@@ -373,6 +414,8 @@ def test_connection(cfg, password, token):
         rows = query_stock(company, cfg["warehouse"], "T0.OnHand <> 0")
         since = current.get("receipts_since")
         receipts = read_receipts(company, cfg["warehouse"], since) if since else None
+        wanted = current.get("item_groups")
+        items, groups = read_items(company, cfg["warehouse"], wanted) if wanted else ([], [])
     finally:
         company.Disconnect()
     log.info("คลัง %s มีพัสดุที่มียอดคงเหลือ %d รายการ  ตัวอย่าง:", cfg["warehouse"], len(rows))
@@ -383,11 +426,18 @@ def test_connection(cfg, password, token):
         for r in receipts[-5:]:
             log.info("  ใบ %s  %s  %s  %g %s%s", r["docNum"], r["docDate"], r["itemCode"], r["quantity"], r["unit"],
                      "  (ยกเลิก)" if r["canceled"] else "")
+    for name in wanted or []:
+        count = sum(group_key(r[3]) == group_key(name) for r in items)
+        found = group_key(name) in map(group_key, groups)
+        log.info("กลุ่มพัสดุ %s  %s", name, f"{count} รหัส" if found else "ไม่พบชื่อนี้ใน SAP")
+    if wanted and len({group_key(n) for n in wanted} & set(map(group_key, groups))) < len(wanted):
+        log.info("ชื่อกลุ่มทั้งหมดใน SAP: %s", ", ".join(groups))
     codes = call_emet(cfg, token, "GET", "/codes")["codes"]
     known = {c.strip().upper() for c in codes}
     log.info("ต่อ E-MET ฐาน %s ได้  มีพัสดุ %d รายการ  รหัสตรงกับ SAP %d รายการ",
              cfg["environment"], len(codes), sum(r[0].upper() in known for r in rows))
     return (f"ทดสอบผ่าน คลัง {cfg['warehouse']} ใน {cfg['company']} มีพัสดุที่มียอด {len(rows)} รายการ"
+            + (f" ข้อมูลพัสดุ {len(items)} รหัส" if wanted else "")
             + (f" ใบรับสินค้าตั้งแต่ {since} {len(receipts)} บรรทัด" if since else "") + " (ยังไม่ได้ส่งเข้า E-MET)")
 
 
@@ -414,13 +464,20 @@ def sync_stock(cfg, password, token):
     try:
         read_at = datetime.now(timezone.utc).isoformat()
         rows = read_stock(company, cfg["warehouse"], codes)
-        since = current.get("receipts_since")
-        receipts, receipts_error = None, None
+        # อ่านส่วนใดไม่ได้ ก็ยังต้องส่งยอดคงเหลือและส่วนอื่น
+        problems = []
+        since, wanted = current.get("receipts_since"), current.get("item_groups")
+        receipts = items = None
+        if wanted:
+            try:
+                items, groups = read_items(company, cfg["warehouse"], wanted)
+            except Exception as e:
+                problems.append(f"อ่านข้อมูลพัสดุจาก SAP ไม่ได้: {e}")
         if since:
             try:
                 receipts = read_receipts(company, cfg["warehouse"], since)
-            except Exception as e:  # อ่านใบรับไม่ได้ ก็ยังต้องส่งยอดคงเหลือ
-                receipts_error = e
+            except Exception as e:
+                problems.append(f"อ่านใบรับสินค้าจาก SAP ไม่ได้: {e}")
         source = {"company": company.CompanyDB, "companyName": company.CompanyName}
     finally:
         company.Disconnect()
@@ -429,15 +486,26 @@ def sync_stock(cfg, password, token):
     result = call_emet(cfg, token, "POST", "/sync",
                        {**source, "warehouse": cfg["warehouse"], "readAt": read_at, "items": rows})
     message = f"ส่งยอดคลัง {cfg['warehouse']} จาก {source['company']} เข้า E-MET ฐาน {cfg['environment']} แล้ว {result['count']} รายการ"
-    if receipts_error:
-        raise ConnectorError(f"{message} แต่อ่านใบรับสินค้าจาก SAP ไม่ได้: {receipts_error}")
-    if receipts is None:
-        return message
-    try:
-        received = send_receipts(cfg, token, source["company"], receipts)
-    except ConnectorError as e:
-        raise ConnectorError(f"{message} แต่ส่งใบรับสินค้าไม่สำเร็จ: {e}") from e
-    return f"{message} และใบรับสินค้า {len(receipts)} บรรทัด" + (f" (รับอัตโนมัติ {received} รายการ)" if received else "")
+    if items is not None:
+        try:
+            if len(items) > MAX_ITEMS:
+                raise ConnectorError(f"มี {len(items)} รหัส เกิน {MAX_ITEMS} ที่ส่งได้ต่อครั้ง ให้เลือกกลุ่มพัสดุน้อยลงใน E-MET")
+            call_emet(cfg, token, "POST", "/sync", {
+                "company": source["company"], "warehouse": cfg["warehouse"], "readAt": read_at,
+                "requested": wanted, "groups": groups, "items": items,
+            }, api="/api/sap-items")
+            message += f" ข้อมูลพัสดุ {len(items)} รหัส"
+        except ConnectorError as e:
+            problems.append(f"ส่งข้อมูลพัสดุไม่สำเร็จ: {e}")
+    if receipts is not None:
+        try:
+            received = send_receipts(cfg, token, source["company"], receipts)
+            message += f" และใบรับสินค้า {len(receipts)} บรรทัด" + (f" (รับอัตโนมัติ {received} รายการ)" if received else "")
+        except ConnectorError as e:
+            problems.append(f"ส่งใบรับสินค้าไม่สำเร็จ: {e}")
+    if problems:
+        raise ConnectorError(f"{message} แต่" + " และ".join(problems))
+    return message
 
 
 def send_receipts(cfg, token, company, lines):
