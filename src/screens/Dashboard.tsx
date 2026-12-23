@@ -6,6 +6,7 @@ import {
 import { dashboardApi } from "../lib/api";
 import { fmtNumber, fmtDateTime, statusLabel, STATUS_STYLES } from "../lib/format";
 import { Card, Spinner, Badge, EmptyState } from "../ui";
+import StockOverview from "./StockOverview";
 import type { User } from "../types";
 
 const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
@@ -396,6 +397,8 @@ export default function Dashboard({ user, onNavigate }: { user: User; onNavigate
           </div>
         </Card>
       </div>
+
+      {isStaff && data.stockByCategory?.length > 0 && <StockOverview categories={data.stockByCategory} onOpenInventory={() => go("inventory")} />}
 
       {isStaff && (
         <Card className="mt-4 p-5">
