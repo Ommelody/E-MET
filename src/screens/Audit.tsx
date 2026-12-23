@@ -18,6 +18,8 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   SAP_RECEIPT_RESTORE: { label: "นำใบ SAP กลับมารอรับ", icon: PackagePlus, color: "#a16207", bg: "#fef9c3" },
   SAP_UNIT_FACTOR: { label: "แปลงหน่วย SAP", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   SAP_RECEIPT_SETTINGS: { label: "ตั้งค่าใบรับ SAP", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
+  SAP_ITEM_IMPORT: { label: "นำเข้าพัสดุจาก SAP", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
+  SAP_ITEM_GROUPS: { label: "กลุ่มพัสดุ SAP", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },
   REGISTER: { label: "สมัครใช้งาน", icon: UserPlus, color: "#a16207", bg: "#fef9c3" },

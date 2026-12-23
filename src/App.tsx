@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  PanelLeftClose, PanelLeftOpen, ClipboardList, Scale, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat, BookOpen,
+  DatabaseZap, PanelLeftClose, PanelLeftOpen, ClipboardList, Scale, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat, BookOpen,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -18,6 +18,7 @@ import Approvals from "./screens/Approvals";
 import GoodsReceipt from "./screens/GoodsReceipt";
 import StockCount from "./screens/StockCount";
 import SapStock from "./screens/SapStock";
+import SapItems from "./screens/SapItems";
 import Reports from "./screens/Reports";
 import Admin from "./screens/Admin";
 import SystemSettings from "./screens/Settings";
@@ -35,7 +36,7 @@ const STORAGE_KEY = "thamc_user";
 const ROLE_LABEL: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
-type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "sap-stock" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
+type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "sap-stock" | "sap-items" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
 
 interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
 
@@ -49,6 +50,7 @@ const NAV: NavItem[] = [
   { id: "inventory", label: "คลังพัสดุ", icon: Package, group: "คลังและสต๊อก" },
   { id: "goods-receipt", label: "รับวัสดุเข้าคลัง", icon: PackagePlus, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "stock-count", label: "ตรวจนับสต๊อก", icon: ClipboardList, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
+  { id: "sap-items", label: "พัสดุจาก SAP", icon: DatabaseZap, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "sap-stock", label: "เทียบยอด SAP", icon: Scale, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "purchasing", label: "จุดสั่งซื้ออัตโนมัติ", icon: ShoppingCart, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "movement", label: "การเคลื่อนไหวพัสดุ", icon: ArrowLeftRight, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
@@ -375,6 +377,7 @@ export default function App() {
       case "goods-receipt": return <GoodsReceipt user={user} sapWaiting={(badges?.sapReceipts || 0) > 0} />;
       case "stock-count": return <StockCount user={user} />;
       case "sap-stock": return <SapStock user={user} onOpenSettings={() => { go("connections"); setConnectionsTab("sap"); }} />;
+      case "sap-items": return <SapItems user={user} />;
       case "movement": return <Movement />;
       case "reports": return <Reports user={user} />;
       case "good-issue-sap": return <GoodIssueSAP />;

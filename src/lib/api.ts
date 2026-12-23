@@ -162,6 +162,26 @@ export const sapReceiptsApi = {
   restore: (id: number) => request<{ success: boolean }>("/sap-receipts/restore", { method: "POST", body: JSON.stringify({ id }) }),
 };
 
+/** พัสดุจาก SAP เทียบกับคลังพัสดุ — sig ส่งกลับตอนนำเข้า เพื่อยืนยันว่าข้อมูลยังเป็นชุดที่เห็นบนจอ */
+export interface SapItemRow {
+  code: string; status: "new" | "newInactive" | "changed" | "unit" | "same"; sig: string;
+  sap: { name: string; category: string; unit: string; price: number; onHand: number; inactive: boolean };
+  emet: { id: number; code: string; name: string; category: string; unit: string; quantity: number } | null;
+  changes: ("name" | "category" | "unit")[];
+}
+export interface SapItems {
+  snapshot: { company: string; warehouse: string; readAt: string } | null;
+  groups: string[]; sapGroups: string[]; missingGroups: string[]; waitingGroups: string[];
+  rows: SapItemRow[];
+  notInSap: NonNullable<SapItemRow["emet"]>[];
+}
+export const sapItemsApi = {
+  get: () => request<SapItems>("/sap-items"),
+  apply: (rows: { code: string; sig: string }[]) =>
+    request<{ added: number; updated: number; changed: number }>("/sap-items/apply", { method: "POST", body: JSON.stringify({ rows }) }),
+  saveGroups: (groups: string[]) => request<{ success: boolean }>("/sap-items/groups", { method: "PUT", body: JSON.stringify({ groups }) }),
+};
+
 export const movementApi = {
   search: (query: string) => request<any>(`/movement${qs({ query })}`),
 };
