@@ -3,6 +3,7 @@ import { ClipboardList, Download, Upload, FileSpreadsheet, CheckCircle2, AlertTr
 import * as XLSX from "xlsx";
 import { inventoryApi, stockCountApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
+import { notifyStockChanged } from "../lib/stockEvents";
 import { Button, Card, Field, inputClass, Modal, PageHeader, Spinner, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
@@ -233,16 +234,18 @@ export default function StockCount({ user }: { user: User }) {
 
   // ── 3) ยืนยันปรับยอด ──────────────────────────────────────
   const apply = async () => {
+    if (!notes.trim()) return toast.push({ type: "error", msg: "กรุณาระบุเหตุผลที่ปรับยอด" });
     setSaving(true);
     try {
       const res = await stockCountApi.apply({
         username: user.username, countDate, referenceNo: refNo.trim(), notes: notes.trim(),
-        items: diffRows.map((r) => ({ itemId: r.itemId, itemCode: r.code, countedQuantity: r.counted, expectedQuantity: r.systemQty })),
+        items: diffRows.map((r) => ({ itemId: r.itemId, itemCode: r.code, countedQuantity: r.counted, expectedQuantity: r.systemQty, note: r.note })),
       });
       setResult(res);
       setConfirmOpen(false);
       setRows(null); setFileName("");
       loadInventory();
+      notifyStockChanged();
       toast.push({ type: "success", msg: `ปรับยอดสำเร็จ ${res.adjusted.length} รายการ` });
     } catch (e: any) {
       toast.push({ type: "error", msg: e.message });
@@ -299,7 +302,7 @@ export default function StockCount({ user }: { user: User }) {
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
               <div className="text-sm text-slate-700">
                 <div className="font-bold text-emerald-700">ปรับยอดตามผลตรวจนับแล้ว {result.adjusted.length} รายการ</div>
-                <div className="mt-1 text-xs text-slate-500">บันทึกในการเคลื่อนไหวพัสดุ (ประเภท “ปรับยอดตรวจนับ”) และบันทึกการใช้งานแล้ว</div>
+                <div className="mt-1 text-xs text-slate-500">บันทึกในการเคลื่อนไหวพัสดุ (ประเภท “ปรับยอดตรวจนับ”) ประวัติในหน้าปรับปรุงสต๊อก และบันทึกการใช้งานแล้ว</div>
                 {result.skipped?.length > 0 && (
                   <div className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
                     <b>ไม่ได้ปรับ {result.skipped.length} รายการ:</b>
@@ -430,10 +433,10 @@ export default function StockCount({ user }: { user: User }) {
             <Field label="วันที่ตรวจนับ"><input type="date" className={inputClass} value={countDate} onChange={(e) => setCountDate(e.target.value)} /></Field>
             <Field label="เลขที่อ้างอิง"><input className={inputClass} placeholder="เว้นว่าง = สร้างให้" value={refNo} onChange={(e) => setRefNo(e.target.value)} /></Field>
           </div>
-          <Field label="หมายเหตุ"><input className={inputClass} placeholder="เช่น ตรวจนับประจำเดือน" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          <Field label="เหตุผลที่ปรับยอด *"><input className={inputClass} maxLength={300} placeholder="เช่น ตรวจนับประจำเดือน" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={saving}>ยกเลิก</Button>
-            <Button onClick={apply} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}ยืนยันปรับยอด</Button>
+            <Button onClick={apply} disabled={saving || !notes.trim()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}ยืนยันปรับยอด</Button>
           </div>
         </div>
       </Modal>

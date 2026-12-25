@@ -13,7 +13,7 @@ const CONFIRM_ROLES = ["Admin", "Manager"];
  * ยืนยันผลการตรวจนับสต๊อก — ตั้งยอดคงเหลือ = ยอดที่นับได้จริง
  * ไฟล์ถูกอ่าน/เทียบส่วนต่างที่ฝั่ง browser แล้ว ฝั่งนี้รับเฉพาะรายการที่ต้องปรับ
  *
- * body: { username, countDate, referenceNo, notes, items: [{ itemId, countedQuantity, expectedQuantity }] }
+ * body: { username, countDate, referenceNo, notes (เหตุผล บังคับกรอก), items: [{ itemId, countedQuantity, expectedQuantity, note }] }
  *  - expectedQuantity = ยอดในระบบตอนที่ผู้ใช้ดูพรีวิว ถ้ายอดในระบบเปลี่ยนไปแล้ว (มีเบิก/รับระหว่างนั้น)
  *    จะไม่ปรับรายการนั้นและแจ้งกลับให้ตรวจใหม่
  *
@@ -25,6 +25,8 @@ stockCountRouter.post("/apply", async (req, res) => {
   const username = req.user.username; // ผู้ยืนยันปรับยอด = ผู้ที่เข้าสู่ระบบ
   const items: any[] = Array.isArray(b.items) ? b.items : [];
   if (!items.length) return res.status(400).json({ error: "ไม่มีรายการที่ต้องปรับยอด" });
+  const notes = String(b.notes || "").trim().slice(0, 300);
+  if (!notes) return res.status(400).json({ error: "กรุณาระบุเหตุผลที่ปรับยอด" });
   if (items.length > MAX_ITEMS) return res.status(400).json({ error: `ปรับได้ครั้งละไม่เกิน ${MAX_ITEMS} รายการ` });
 
   try {
@@ -33,7 +35,7 @@ stockCountRouter.post("/apply", async (req, res) => {
       return res.status(403).json({ error: "เฉพาะ Admin หรือ Manager เท่านั้นที่ยืนยันปรับยอดได้" });
     }
 
-    const wanted = new Map<string, { counted: number; expected: number | null }>();
+    const wanted = new Map<string, { counted: number; expected: number | null; note: string }>();
     for (const it of items) {
       const id = String(it.itemId ?? "").trim();
       const counted = Number(it.countedQuantity);
@@ -41,7 +43,7 @@ stockCountRouter.post("/apply", async (req, res) => {
         return res.status(400).json({ error: `จำนวนนับไม่ถูกต้อง (รายการ ${it.itemCode || id})` });
       }
       const expected = it.expectedQuantity == null ? null : Number(it.expectedQuantity);
-      wanted.set(id, { counted, expected });
+      wanted.set(id, { counted, expected, note: String(it.note || "").trim().slice(0, 200) });
     }
 
     const { data: invRows, error: invErr } = await db
@@ -65,7 +67,7 @@ stockCountRouter.post("/apply", async (req, res) => {
       const diff = w.counted - current;
       if (diff === 0) continue;
       updates.push({ id: inv.id, code: inv.code, name: inv.name, quantity: w.counted, updated_at: nowIso });
-      changed.push({ inv, current, counted: w.counted, diff });
+      changed.push({ inv, current, counted: w.counted, diff, note: w.note });
     }
     const found = new Set((invRows ?? []).map((r: any) => String(r.id)));
     for (const id of wanted.keys()) if (!found.has(id)) skipped.push({ itemCode: id, reason: "ไม่พบวัสดุในระบบ" });
@@ -76,7 +78,6 @@ stockCountRouter.post("/apply", async (req, res) => {
 
       const referenceNo = String(b.referenceNo || "").trim() || `SC-${nowIso.slice(2, 10).replace(/-/g, "")}`;
       const countDate = b.countDate ? String(b.countDate) : nowIso.slice(0, 10);
-      const notes = String(b.notes || "").trim();
       await recordTransactions(
         "ADJ",
         changed.map((c) => ({
@@ -92,7 +93,7 @@ stockCountRouter.post("/apply", async (req, res) => {
           valueChange: c.diff * (c.inv.unit_price || 0),
           newStockQuantity: c.counted,
           receivedBy: username,
-          notes: `ตรวจนับ ${countDate}: ระบบ ${c.current} → นับได้ ${c.counted}${notes ? ` · ${notes}` : ""}`,
+          notes: `ตรวจนับ ${countDate}: ระบบ ${c.current} → นับได้ ${c.counted} · ${[notes, c.note].filter(Boolean).join(" · ")}`,
           source: "Stock Count Upload",
         }))
       );
@@ -105,7 +106,7 @@ stockCountRouter.post("/apply", async (req, res) => {
         action: "STOCK_COUNT_ADJUST",
         entityType: "inventory",
         entityId: referenceNo,
-        detail: `ปรับยอดตามผลตรวจนับ ${changed.length} รายการ (เพิ่ม ${plus} / ลด ${changed.length - plus}) วันที่นับ ${countDate}`,
+        detail: `ปรับยอดตามผลตรวจนับ ${changed.length} รายการ (เพิ่ม ${plus} / ลด ${changed.length - plus}) วันที่นับ ${countDate} เหตุผล: ${notes}`,
         ip: req.ip,
       });
     }

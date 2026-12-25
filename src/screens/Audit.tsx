@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2 } from "lucide-react";
+import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2, SlidersHorizontal, ClipboardList } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
@@ -21,6 +21,9 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   SAP_ITEM_IMPORT: { label: "นำเข้าพัสดุจาก SAP", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
   SAP_ITEM_GROUPS: { label: "กลุ่มพัสดุ SAP", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
   SAP_ITEM_AUTO: { label: "นำเข้าพัสดุ SAP อัตโนมัติ", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
+  STOCK_ADJUST: { label: "ปรับปรุงสต๊อก", icon: SlidersHorizontal, color: "#b45309", bg: "#fef3c7" },
+  STOCK_COUNT_ADJUST: { label: "ปรับยอดตรวจนับ", icon: ClipboardList, color: "#b45309", bg: "#fef3c7" },
+  CREATE_INVENTORY: { label: "เพิ่มวัสดุ", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },
   ITEM_INACTIVE: { label: "ตั้งวัสดุเป็น Inactive", icon: XCircle, color: "#475569", bg: "#e2e8f0" },

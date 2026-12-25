@@ -5,6 +5,7 @@ import { getPublicUrl, uploadFile, deleteFile } from "../lib/storage";
 import { generateDailyTransactionId } from "../lib/ids";
 import { changeStock, isActiveItem, recordTransaction } from "../lib/transactions";
 import { logAudit } from "../lib/audit";
+import { recordOpeningStock } from "./stockAdjust";
 
 export const inventoryRouter = Router();
 
@@ -98,6 +99,7 @@ inventoryRouter.post("/", async (req, res) => {
   const { data: existing } = await db.from("inventory").select("id").eq("code", b.code).maybeSingle();
   if (existing) return res.status(409).json({ error: "รหัสวัสดุนี้มีอยู่แล้ว" });
 
+  const quantity = Math.max(0, parseInt(b.quantity) || 0);
   const { data, error } = await db
     .from("inventory")
     .insert({
@@ -105,15 +107,25 @@ inventoryRouter.post("/", async (req, res) => {
       name: b.name,
       category: b.category,
       unit: b.unit,
-      quantity: parseInt(b.quantity) || 0,
+      quantity,
       min_quantity: parseInt(b.minQuantity) || 0,
       max_issue_quantity: b.maxIssueQuantity === "" || b.maxIssueQuantity == null ? null : parseInt(b.maxIssueQuantity),
       unit_price: parseFloat(b.unitPrice) || 0,
       location: b.location || "",
     })
-    .select("id")
+    .select("id,code,name,unit,quantity,unit_price")
     .single();
   if (error) return res.status(500).json({ error: error.message });
+  if (quantity > 0) {
+    try {
+      await recordOpeningStock(data, req.user.username);
+    } catch (e: any) {
+      // ไม่มีประวัติ = ต้องไม่มียอด
+      await db.from("inventory").delete().eq("id", data.id);
+      return res.status(500).json({ error: "บันทึกประวัติยอดตั้งต้นไม่สำเร็จ จึงยังไม่ได้เพิ่มวัสดุ: " + e.message });
+    }
+  }
+  logAudit({ action: "CREATE_INVENTORY", entityType: "inventory", entityId: data.code, detail: `เพิ่มวัสดุ: ${data.name} ยอดตั้งต้น ${quantity} ${data.unit || ""}` });
   res.json({ success: true, id: data.id.toString() });
 });
 
@@ -121,33 +133,28 @@ inventoryRouter.post("/", async (req, res) => {
 inventoryRouter.put("/:id", async (req, res) => {
   if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
   const b = req.body ?? {};
-  const quantity = parseInt(b.quantity) || 0;
-  // ยอดตอนที่เปิดฟอร์ม — ไม่ได้แก้ยอดก็ไม่เขียนทับ เพราะระหว่างเปิดฟอร์มอาจมีการรับหรือจ่าย
-  const opened = b.originalQuantity == null ? null : Number(b.originalQuantity);
-  let q = db
+  // ยอดคงเหลือแก้ที่นี่ไม่ได้ — ต้องปรับผ่าน /api/stock-adjust ซึ่งบังคับเหตุผลและเก็บประวัติ
+  // (หน้าเว็บรุ่นเก่าที่ยังเปิดค้างอยู่จะส่ง quantity + originalQuantity มาด้วย)
+  if (b.quantity != null && Number(b.quantity) !== Number(b.originalQuantity))
+    return res.status(400).json({ error: "แก้ยอดคงเหลือจากหน้านี้ไม่ได้แล้ว กรุณาโหลดหน้าเว็บใหม่ แล้วใช้ปุ่ม \"ปรับยอด\" เพื่อระบุเหตุผล" });
+  const { data, error } = await db
     .from("inventory")
     .update({
       code: b.code,
       name: b.name,
       category: b.category,
       unit: b.unit,
-      ...(quantity === opened ? {} : { quantity }),
       min_quantity: parseInt(b.minQuantity) || 0,
       max_issue_quantity: b.maxIssueQuantity === "" || b.maxIssueQuantity == null ? null : parseInt(b.maxIssueQuantity),
       unit_price: parseFloat(b.unitPrice) || 0,
       location: b.location || "",
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id);
-  const changesStock = opened != null && quantity !== opened;
-  if (changesStock) q = q.eq("quantity", opened);
-  const { data, error } = await q.select("id");
+    .eq("id", req.params.id)
+    .select("code,name");
   if (error) return res.status(500).json({ error: error.message });
-  if (!data || data.length === 0) {
-    return changesStock
-      ? res.status(409).json({ error: "ยอดคงเหลือเปลี่ยนไประหว่างที่เปิดหน้านี้ กรุณาปิดแล้วเปิดรายการใหม่ก่อนแก้ยอด" })
-      : res.status(404).json({ error: "ไม่พบวัสดุ" });
-  }
+  if (!data?.length) return res.status(404).json({ error: "ไม่พบวัสดุ" });
+  logAudit({ action: "UPDATE_INVENTORY", entityType: "inventory", entityId: data[0].code, detail: `แก้ไขข้อมูลวัสดุ: ${data[0].name}` });
   res.json({ success: true });
 });
 
@@ -179,8 +186,14 @@ inventoryRouter.put("/:id/active", async (req, res) => {
 // ── ลบวัสดุ ────────────────────────────────────────────────────
 inventoryRouter.delete("/:id", async (req, res) => {
   if (!requireRole(req, res, ["Admin", "Manager", "Staff"])) return;
-  const { error } = await db.from("inventory").delete().eq("id", req.params.id);
-  if (error) return res.status(500).json({ error: error.message });
+  const { data, error } = await db.from("inventory").delete().eq("id", req.params.id).select("code,name,quantity,unit");
+  if (error) {
+    // 23503 = มีประวัติการเคลื่อนไหวหรือใบเบิกอ้างถึงอยู่
+    return error.code === "23503"
+      ? res.status(409).json({ error: "วัสดุนี้มีประวัติแล้ว ลบไม่ได้ ให้ติ๊ก Inactive แทน" })
+      : res.status(500).json({ error: error.message });
+  }
+  if (data?.length) logAudit({ action: "DELETE_INVENTORY", entityType: "inventory", entityId: data[0].code, detail: `ลบวัสดุ: ${data[0].name} (ยอดตอนลบ ${data[0].quantity} ${data[0].unit || ""})` });
   res.json({ success: true });
 });
 

@@ -1,8 +1,9 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
-import { isInbound, STOCK_COUNT_TYPE } from "../lib/transactions";
+import { isAdjustment, isInbound, movementLabel } from "../lib/transactions";
 import { bkkStartISO, bkkEndISO } from "../lib/bkkTime";
 import { issueFileInfo } from "./sapIssues";
+import { listAdjustments } from "./stockAdjust";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
 export const reportsRouter = Router().allow("Admin", "Manager", "Staff");
@@ -275,7 +276,7 @@ reportsRouter.get("/quick", async (req, res) => {
     res.json({
       days,
       recentMovements: recent.slice(0, 12).map((l: any) => ({
-        timestamp: l.timestamp, type: l.type, isReceipt: isInbound(l), isAdjustment: l.type === STOCK_COUNT_TYPE,
+        timestamp: l.timestamp, type: l.type, isReceipt: isInbound(l), isAdjustment: isAdjustment(l), typeLabel: movementLabel(l),
         itemCode: l.item_code, itemName: l.item_name, quantityChange: l.quantity_change,
         unit: l.unit, referenceNo: l.reference_no, receivedBy: l.received_by,
       })),
@@ -394,13 +395,20 @@ reportsRouter.get("/stockMovement", async (req, res) => {
     const rows = logs
       .filter((l: any) => !f.query || (l.item_code || "").toLowerCase().includes(String(f.query).toLowerCase()) || (l.item_name || "").toLowerCase().includes(String(f.query).toLowerCase()))
       .map((l: any) => ({
-        timestamp: l.timestamp, type: l.type, isReceipt: isInbound(l), isAdjustment: l.type === STOCK_COUNT_TYPE,
+        timestamp: l.timestamp, type: l.type, isReceipt: isInbound(l), isAdjustment: isAdjustment(l), typeLabel: movementLabel(l),
         itemCode: l.item_code, itemName: l.item_name, quantityChange: l.quantity_change, unit: l.unit,
         unitPrice: l.unit_price, valueChange: l.value_change, newStockQuantity: l.new_stock_quantity,
         referenceNo: l.reference_no, receivedBy: l.received_by, notes: l.notes, source: l.source,
       }));
     res.json(rows);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// ── รายงานการปรับปรุงสต๊อก พร้อมเหตุผลและผู้ปรับ ───────────────
+reportsRouter.get("/stockAdjustments", async (req, res) => {
+  const { rows, truncated } = await listAdjustments(req.query);
+  if (truncated) return res.status(400).json({ error: "ข้อมูลเกิน 1,000 รายการ กรุณาเลือกช่วงวันที่ให้สั้นลง" });
+  res.json(rows);
 });
 
 // ── รายงานยอดพัสดุคงเหลือปัจจุบัน (Stock On-hand) ───────────────

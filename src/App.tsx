@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutDashboard, Package, FilePlus2, ClipboardCheck, PackagePlus,
   History as HistoryIcon, BarChart3, Shield, LogOut, Menu, Megaphone, ArrowLeftRight, FileSpreadsheet, ShoppingCart, ScrollText,
-  DatabaseZap, PanelLeftClose, PanelLeftOpen, ClipboardList, Scale, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat, BookOpen,
+  DatabaseZap, PanelLeftClose, PanelLeftOpen, ClipboardList, Scale, Palette, Check, CalendarDays, MessageCircle, Settings as SettingsIcon, UserRound, ChevronDown, Plug, FlaskConical, Database, Repeat, BookOpen, SlidersHorizontal,
 } from "lucide-react";
 import Login from "./screens/Login";
 import Announcements from "./screens/Announcements";
@@ -17,6 +17,8 @@ import History from "./screens/History";
 import Approvals from "./screens/Approvals";
 import GoodsReceipt from "./screens/GoodsReceipt";
 import StockCount from "./screens/StockCount";
+import StockAdjust from "./screens/StockAdjust";
+import StockAdjustModal from "./StockAdjustModal";
 import SapStock from "./screens/SapStock";
 import SapItems from "./screens/SapItems";
 import Reports from "./screens/Reports";
@@ -36,7 +38,7 @@ const STORAGE_KEY = "thamc_user";
 const ROLE_LABEL: Record<string, string> = { Admin: "ผู้ดูแลระบบ", Manager: "หัวหน้างาน", Staff: "เจ้าหน้าที่พัสดุ", User: "ผู้ใช้งาน" };
 const SIDEBAR_KEY = "thamc_sidebar_collapsed";
 
-type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "sap-stock" | "sap-items" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
+type TabId = "announcements" | "dashboard" | "inventory" | "movement" | "requisition" | "approvals" | "goods-receipt" | "stock-count" | "stock-adjust" | "sap-stock" | "sap-items" | "reports" | "good-issue-sap" | "purchasing" | "audit" | "history" | "admin" | "settings" | "connections" | "profile" | "chat";
 
 interface NavItem { id: TabId; label: string; icon: React.ComponentType<any>; roles?: string[]; group?: string; }
 
@@ -49,6 +51,7 @@ const NAV: NavItem[] = [
   { id: "approvals", label: "อนุมัติใบเบิก", icon: ClipboardCheck, roles: ["Admin", "Manager", "Staff"], group: "งานเบิกจ่าย" },
   { id: "inventory", label: "คลังพัสดุ", icon: Package, group: "คลังและสต๊อก" },
   { id: "goods-receipt", label: "รับวัสดุเข้าคลัง", icon: PackagePlus, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
+  { id: "stock-adjust", label: "ปรับปรุงสต๊อก", icon: SlidersHorizontal, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "stock-count", label: "ตรวจนับสต๊อก", icon: ClipboardList, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "sap-items", label: "พัสดุจาก SAP", icon: DatabaseZap, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
   { id: "sap-stock", label: "เทียบยอด SAP", icon: Scale, roles: ["Admin", "Manager", "Staff"], group: "คลังและสต๊อก" },
@@ -98,6 +101,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; } });
   const [themeOpen, setThemeOpen] = useState(false);
   const [connectionsTab, setConnectionsTab] = useState<"sap" | undefined>();
+  const [movementQuery, setMovementQuery] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   // Admin สลับโหมด Demo / Production (แสดงเมื่อเปิดโหมด Demo ไว้)
@@ -251,8 +255,10 @@ export default function App() {
   // ยังไม่เข้าสู่ระบบ: คง URL เดิมไว้ เพื่อให้ลิงก์ตรง (เช่น /approvals) พาไปหน้านั้นหลังล็อกอิน
   if (!user) return <ToastProvider><Login onLogin={(u) => { setAndStore(u); setTab(tabFromPath(window.location.pathname) || DEFAULT_TAB, true); }} /></ToastProvider>;
 
-  const go = (t: TabId) => { setTab(t); setMobileOpen(false); setConnectionsTab(undefined); };
+  const go = (t: TabId) => { setTab(t); setMobileOpen(false); setConnectionsTab(undefined); setMovementQuery(""); };
   const openReqChat = (reqId: string) => { setChatTarget({ kind: "requisition", id: reqId }); go("chat"); };
+  const openMovement = (code: string) => { go("movement"); setMovementQuery(code); };
+  const canAdjust = canAccess("stock-adjust", user);
   const countBadge = (n: number, cls = "", tone = "bg-rose-500", title?: string) => n > 0 && (
     <span title={title} className={`flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white ${tone} ${cls}`}>{n > 99 ? "99+" : n}</span>
   );
@@ -376,9 +382,10 @@ export default function App() {
       case "chat": return <Chat user={user} target={chatTarget} onTargetHandled={() => setChatTarget(null)} onUnreadChange={setChatUnread} />;
       case "goods-receipt": return <GoodsReceipt user={user} sapWaiting={(badges?.sapReceipts || 0) > 0} />;
       case "stock-count": return <StockCount user={user} />;
+      case "stock-adjust": return <StockAdjust onOpenCount={() => go("stock-count")} onOpenMovement={openMovement} />;
       case "sap-stock": return <SapStock user={user} onOpenSettings={() => { go("connections"); setConnectionsTab("sap"); }} />;
       case "sap-items": return <SapItems user={user} />;
-      case "movement": return <Movement />;
+      case "movement": return <Movement key={movementQuery} initialQuery={movementQuery} />;
       case "reports": return <Reports user={user} />;
       case "good-issue-sap": return <GoodIssueSAP user={user} />;
       case "purchasing": return <Purchasing user={user} />;
@@ -419,7 +426,7 @@ export default function App() {
               <span className="min-w-0 truncate text-sm font-bold text-slate-700"><span className="hidden min-[400px]:inline">THAMC </span>e-Material</span>
             </div>
             <div className="hidden truncate text-sm font-semibold text-slate-700 lg:block">{currentLabel}</div>
-            <div className="flex shrink-0 justify-end md:min-w-0 md:flex-1 md:shrink md:justify-center md:px-1 lg:px-4"><QuickSearch onOpenInventory={() => go("inventory")} /></div>
+            <div className="flex shrink-0 justify-end md:min-w-0 md:flex-1 md:shrink md:justify-center md:px-1 lg:px-4"><QuickSearch canAdjust={canAdjust} onOpenInventory={() => go("inventory")} /></div>
             <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-600 md:flex"><CalendarDays className="h-4 w-4 text-slate-400" />{today}</div>
             <button onClick={() => go("chat")} title="สนทนา" aria-label="สนทนา"
               className={`relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none transition ${tab === "chat" ? "bg-brand-50 text-brand-800" : "bg-transparent text-slate-500 hover:bg-brand-50 hover:text-brand-800"}`}>
@@ -514,6 +521,7 @@ export default function App() {
           </form>
         </Modal>
 
+        {canAdjust && <StockAdjustModal />}
         {manualOpen && <ManualViewer onClose={() => setManualOpen(false)} />}
 
         {/* Bottom nav (mobile) */}

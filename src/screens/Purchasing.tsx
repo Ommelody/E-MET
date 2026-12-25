@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshCw, Loader2 } from "lucide-react";
+import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshCw, Loader2, SlidersHorizontal } from "lucide-react";
 import * as XLSX from "xlsx";
 import { purchasingApi, reportsApi, settingsApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
+import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast, CardList, ListCard, TableWrap } from "../ui";
 import type { User } from "../types";
 
@@ -38,6 +39,8 @@ export default function Purchasing({ user }: { user: User }) {
       .catch(() => run());
     /* eslint-disable-next-line */
   }, []);
+
+  useStockChanged(() => run());
 
   const openEdit = (row: any) => {
     setEditItem(row);
@@ -110,6 +113,7 @@ export default function Purchasing({ user }: { user: User }) {
                   <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></div>
                   <div className="flex shrink-0 items-center gap-1">
                     {r.needToOrder ? <Badge bg="#fef3c7" color="#b45309">ต้องสั่งซื้อ</Badge> : <Badge bg="#dcfce7" color="#15803d">เพียงพอ</Badge>}
+                    {canEdit && <button onClick={() => openStockAdjust({ itemId: String(r.id), via: "จุดสั่งซื้ออัตโนมัติ" })} aria-label={`ปรับยอด ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button>}
                     {canEdit && <button onClick={() => openEdit(r)} aria-label="ตั้งค่ารายวัสดุ" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Settings2 className="h-4 w-4" /></button>}
                   </div>
                 </div>
@@ -144,7 +148,7 @@ export default function Purchasing({ user }: { user: User }) {
                     <td className="px-4 py-3 text-center font-bold text-indigo-600">{r.needToOrder ? fmtNumber(r.suggestedQty) : "-"}</td>
                     <td className="px-4 py-3 text-right text-slate-700">{r.needToOrder ? fmtBaht(r.estimatedCost) : "-"}</td>
                     <td className="px-4 py-3 text-center">{r.needToOrder ? <Badge bg="#fef3c7" color="#b45309">ต้องสั่งซื้อ</Badge> : <Badge bg="#dcfce7" color="#15803d">เพียงพอ</Badge>}</td>
-                    {canEdit && <td className="px-4 py-3 text-right"><button onClick={() => openEdit(r)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="ตั้งค่ารายวัสดุ"><Settings2 className="h-4 w-4" /></button></td>}
+                    {canEdit && <td className="px-4 py-3"><div className="flex justify-end gap-1"><button onClick={() => openStockAdjust({ itemId: String(r.id), via: "จุดสั่งซื้ออัตโนมัติ" })} title="ปรับยอด" aria-label={`ปรับยอด ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button><button onClick={() => openEdit(r)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="ตั้งค่ารายวัสดุ"><Settings2 className="h-4 w-4" /></button></div></td>}
                   </tr>
                 ))}
               </tbody>
