@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info, PackagePlus, Plug, RefreshCw, Search, Settings2 } from "lucide-react";
 import { sapItemsApi, type SapItemRow, type SapItems as SapItemsData } from "../lib/api";
 import { fmtBaht, fmtDateTime, fmtNumber } from "../lib/format";
-import { Badge, Button, Card, EmptyState, inputClass, Modal, PageHeader, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, EmptyState, inputClass, Modal, PageHeader, Spinner, useToast, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 type View = SapItemRow["status"] | "notInSap";
@@ -16,7 +16,6 @@ const VIEW: Record<View, { label: string; hint: string }> = {
 };
 const VIEWS = Object.keys(VIEW) as View[];
 const FIELD_LABEL = { name: "ชื่อ", category: "หมวด", unit: "หน่วย" };
-const MAX_SHOWN = 300;
 /** เกินเวลานี้ถือว่าไม่ได้ดึงตามรอบ (ปกติทุก 30 นาที) */
 const STALE_MS = 2 * 3600_000;
 
@@ -64,6 +63,7 @@ export default function SapItems({ user }: { user: User }) {
   const rows = (data?.rows ?? []).filter((r) => r.status === view && matches(r.code, r.sap.name + (r.emet?.name ?? ""), r.sap.category) && (!stocked || r.sap.onHand > 0));
   const orphans = view === "notInSap" ? (data?.notInSap ?? []).filter((i) => matches(i.code, i.name, i.category)) : [];
   const total = view === "notInSap" ? orphans.length : rows.length;
+  const pg = usePaging(total, `${view}|${query}|${group}|${stocked}`);
   const canPick = view !== "same" && view !== "notInSap";
   // เลือกค้างไว้แล้วเปลี่ยนตัวกรอง: นำเข้าเฉพาะที่ยังอยู่ในรายการที่กรอง
   const chosen = canPick ? rows.filter((r) => picked.has(r.code)) : [];
@@ -190,10 +190,10 @@ export default function SapItems({ user }: { user: User }) {
             </Card>
           )}
 
-          <Card className="overflow-hidden">
+          <Card className="scroll-mt-32 overflow-hidden sm:scroll-mt-20">
             {!total ? <EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title="ไม่มีรายการ" /> : (
               <div className="divide-y divide-slate-100">
-                {rows.slice(0, MAX_SHOWN).map((r) => (
+                {pg.slice(rows).map((r) => (
                   <label key={r.code} className={`flex items-start gap-3 px-4 py-3 ${canPick ? "cursor-pointer hover:bg-slate-50/60" : ""}`}>
                     {canPick && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={picked.has(r.code)} onChange={(e) => toggle([r], e.target.checked)} />}
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -218,7 +218,7 @@ export default function SapItems({ user }: { user: User }) {
                     </div>
                   </label>
                 ))}
-                {orphans.slice(0, MAX_SHOWN).map((i) => (
+                {pg.slice(orphans).map((i) => (
                   <div key={i.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:justify-between sm:gap-4">
                     <div className="min-w-0">
                       <div className="text-sm font-semibold leading-snug text-slate-700">{i.name}</div>
@@ -229,7 +229,7 @@ export default function SapItems({ user }: { user: User }) {
                 ))}
               </div>
             )}
-            {total > MAX_SHOWN && <div className="border-t border-slate-100 px-4 py-2 text-xs text-slate-400">แสดง {MAX_SHOWN} จาก {fmtNumber(total)} รายการ{canPick && " “เลือกทั้งหมด” รวมรายการที่ไม่ได้แสดงด้วย"}</div>}
+            {total > 0 && <Pager pg={pg} note={canPick && pg.pages > 1 && "“เลือกทั้งหมด” รวมทุกหน้า"} />}
           </Card>
         </>
       )}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Play, Printer, FileSpreadsheet, FolderOpen, Loader2, ChevronLeft, ChevronRight, ArrowLeftRight, TrendingUp, Building2, Zap } from "lucide-react";
+import { Play, Printer, FileSpreadsheet, FolderOpen, Loader2, ArrowLeftRight, TrendingUp, Building2, Zap } from "lucide-react";
 import * as XLSX from "xlsx";
 import { reportsApi, authApi } from "../lib/api";
 import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO, firstOfMonthISO } from "../lib/format";
-import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
+import { Card, Button, inputClass, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import { fiscalRange, fiscalYearOf, matchFiscalYear, monthsBetween, thMonthLabel } from "../lib/fiscal";
 import type { User } from "../types";
 
@@ -200,8 +200,8 @@ export default function Reports({ user }: { user: User }) {
   const [raw, setRaw] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [ran, setRan] = useState(false);
-  const [page, setPage] = useState(1);
-  const pageSize = REPORT_TYPES.find((r) => r.id === type)?.summary ? 50 : 12;
+  // รายงานสรุปมีแถวรวมท้ายตาราง จึงแสดงหน้าละ 50 เพื่อให้เห็นยอดรวมในหน้าเดียว
+  const pg = usePaging(rows.length, rows, REPORT_TYPES.find((r) => r.id === type)?.summary ? 50 : undefined);
   const [quick, setQuick] = useState<any>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   // เงื่อนไขที่ใช้ตอนกดสร้างรายงานล่าสุด (ใช้แสดงหัวกระดาษตอนพิมพ์)
@@ -233,7 +233,6 @@ export default function Reports({ user }: { user: User }) {
       setRanFilters(filters);
       setRaw(data || []);
       setRows((data || []).map((r) => SPEC[type].map(r)));
-      setPage(1);
     } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
     finally { setLoading(false); }
   };
@@ -323,8 +322,7 @@ export default function Reports({ user }: { user: User }) {
     XLSX.writeFile(wb, `THAMC_${name}_${todayISO()}.xlsx`);
   };
 
-  const totalPages = Math.ceil(rows.length / pageSize);
-  const paged = rows.slice((page - 1) * pageSize, page * pageSize);
+  const paged = pg.slice(rows);
 
   return (
     <div>
@@ -503,14 +501,7 @@ export default function Reports({ user }: { user: User }) {
                 </tbody>
               </table>
             </TableWrap>
-            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-              <span>รวม {rows.length} รายการ</span>
-              <div className="flex items-center gap-2">
-                <span>หน้า {page}/{totalPages || 1}</span>
-                <button disabled={page === 1} onClick={() => setPage(page - 1)} aria-label="หน้าก่อน" className="cursor-pointer rounded-lg border border-slate-200 bg-white p-2 disabled:opacity-40 sm:p-1.5"><ChevronLeft className="h-4 w-4" /></button>
-                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} aria-label="หน้าถัดไป" className="cursor-pointer rounded-lg border border-slate-200 bg-white p-2 disabled:opacity-40 sm:p-1.5"><ChevronRight className="h-4 w-4" /></button>
-              </div>
-            </div>
+            <Pager pg={pg} />
           </>
         )}
       </Card>

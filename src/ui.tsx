@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
-import { X, Check, AlertTriangle, Info, Loader2 } from "lucide-react";
+import { createContext, useContext, useRef, useState, useCallback, type ReactNode } from "react";
+import { X, Check, AlertTriangle, ChevronLeft, ChevronRight, Info, Loader2 } from "lucide-react";
+import { fmtNumber } from "./lib/format";
 import { fiscalRange, fiscalYearOptions, matchFiscalYear } from "./lib/fiscal";
 
 /* ── ปุ่ม ─────────────────────────────────────────────────── */
@@ -88,6 +89,82 @@ export function KV({ label, children, className = "" }: { label: string; childre
 /** ตารางที่แสดงเฉพาะจอใหญ่ (lg ขึ้นไป) */
 export function TableWrap({ children, className = "", bp = "lg" }: { children: ReactNode; className?: string; bp?: Bp }) {
   return <div className={`hidden overflow-x-auto ${SHOW_AT[bp]} ${className}`}>{children}</div>;
+}
+
+/* ── แบ่งหน้า ───────────────────────────────────────────────
+   const pg = usePaging(rows.length, ตัวกรอง);
+   pg.slice(rows).map(...)  แล้ววาง <Pager pg={pg} /> ไว้ท้ายตาราง */
+const PAGE_SIZES = [10, 20, 50, 100];
+const PAGE_SIZE_KEY = "emet.pageSize";
+/** ค่าที่ผู้ใช้เคยเลือกในเครื่องนี้ ถ้ายังไม่เคย: มือถือ 10 (การ์ดสูงกว่าแถวตาราง) จอใหญ่กว่านั้น 20 */
+const savedPageSize = () => {
+  try { const n = Number(localStorage.getItem(PAGE_SIZE_KEY)); if (PAGE_SIZES.includes(n)) return n; } catch { /* ใช้ค่าเริ่มต้น */ }
+  return window.innerWidth < 640 ? 10 : 20;
+};
+
+/** resetKey เปลี่ยน (เช่น เปลี่ยนตัวกรอง) = กลับไปหน้า 1 · fixedSize = ไม่ให้ผู้ใช้เลือกจำนวนต่อหน้า */
+export function usePaging(total: number, resetKey?: unknown, fixedSize?: number) {
+  const [userSize, setUserSize] = useState(savedPageSize);
+  const [at, setAt] = useState({ key: resetKey, page: 1 });
+  const size = fixedSize ?? userSize;
+  const pages = Math.max(1, Math.ceil(total / size));
+  // รายการลดลงระหว่างอยู่หน้าท้าย ๆ (ลบ/รับเข้าแล้ว) → ถอยมาหน้าสุดท้ายที่ยังมี
+  const page = Object.is(at.key, resetKey) ? Math.min(at.page, pages) : 1;
+  const start = (page - 1) * size;
+  const setPage = (p: number) => setAt({ key: resetKey, page: p });
+  return {
+    total, page, pages, size, start, end: Math.min(start + size, total), setPage,
+    slice: <T,>(rows: T[]) => rows.slice(start, start + size),
+    // เปลี่ยนจำนวนต่อหน้าแล้วยังเห็นรายการแรกของหน้าเดิม
+    setSize: fixedSize ? undefined : (n: number) => {
+      setUserSize(n);
+      setPage(Math.floor(start / n) + 1);
+      try { localStorage.setItem(PAGE_SIZE_KEY, String(n)); } catch { /* ใช้ได้เฉพาะครั้งนี้ */ }
+    },
+  };
+}
+
+/** แถบเปลี่ยนหน้า วางเป็นลูกตัวสุดท้ายของกรอบรายการ (เปลี่ยนหน้าแล้วเลื่อนกลับไปต้นกรอบนั้น) */
+export function Pager({ pg, unit = "รายการ", note, className = "border-t border-slate-100 px-4 py-3" }: {
+  pg: ReturnType<typeof usePaging>; unit?: string; note?: ReactNode; className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const go = (p: number) => {
+    pg.setPage(p);
+    const list = ref.current?.parentElement;
+    const scroller = list?.closest("#app-scroll");
+    if (list && list.getBoundingClientRect().top < (scroller?.getBoundingClientRect().top ?? 0)) list.scrollIntoView({ block: "start" });
+  };
+  const selectClass = "cursor-pointer rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand";
+  const arrowClass = "cursor-pointer rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <div ref={ref} className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-xs text-slate-500 ${className}`}>
+      <span>{pg.pages > 1 ? `${fmtNumber(pg.start + 1)}–${fmtNumber(pg.end)} จาก ${fmtNumber(pg.total)} ${unit}` : `รวม ${fmtNumber(pg.total)} ${unit}`}{note && <> · {note}</>}</span>
+      {(pg.pages > 1 || (pg.setSize && pg.total > PAGE_SIZES[0])) && (
+        <div className="flex flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-none">
+          {pg.setSize && (
+            <label className="flex items-center gap-1.5">หน้าละ
+              <select className={selectClass} value={pg.size} onChange={(e) => pg.setSize!(Number(e.target.value))}>
+                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          )}
+          {pg.pages > 1 && (
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={pg.page === 1} onClick={() => go(pg.page - 1)} aria-label="หน้าก่อน" className={arrowClass}><ChevronLeft className="h-4 w-4" /></button>
+              <label className="flex items-center gap-1.5 whitespace-nowrap">หน้า
+                <select className={selectClass} value={pg.page} onChange={(e) => go(Number(e.target.value))}>
+                  {Array.from({ length: pg.pages }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+                </select>
+                / {fmtNumber(pg.pages)}
+              </label>
+              <button type="button" disabled={pg.page === pg.pages} onClick={() => go(pg.page + 1)} aria-label="หน้าถัดไป" className={arrowClass}><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ── สถานะว่าง ─────────────────────────────────────────────── */

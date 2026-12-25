@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Users, Pencil, Trash2, Plus, Building2, Shield, UserCheck, UserX, Check, X } from "lucide-react";
 import { adminApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
-import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 const ROLES = ["Admin", "Manager", "Staff", "User"];
@@ -90,6 +90,8 @@ export default function Admin({ user }: { user: User }) {
   const shownUsers = users
     .filter((u) => filter === "all" || (u.status || "active") === filter)
     .sort((a, b) => (STATUS_ORDER[a.status || "active"] - STATUS_ORDER[b.status || "active"]) || a.username.localeCompare(b.username));
+  const userPg = usePaging(shownUsers.length, filter);
+  const deptPg = usePaging(depts.length);
   const deptCount = users.reduce((c: Record<string, number>, u) => { c[u.department] = (c[u.department] || 0) + 1; return c; }, {});
   const FILTERS: { id: StatusFilter; label: string }[] = [
     { id: "all", label: `ทั้งหมด (${users.length})` },
@@ -125,7 +127,7 @@ export default function Admin({ user }: { user: User }) {
         <Card className="overflow-hidden">
           <CardList>
             {shownUsers.length === 0 && <div className="py-8 text-center text-sm text-slate-400 md:col-span-2">ไม่มีผู้ใช้ในสถานะนี้</div>}
-            {shownUsers.map((u) => {
+            {userPg.slice(shownUsers).map((u) => {
               const rs = ROLE_STYLE[u.role] || ROLE_STYLE.User;
               const st = u.status || "active";
               const sm = STATUS_META[st] || STATUS_META.active;
@@ -163,7 +165,7 @@ export default function Admin({ user }: { user: User }) {
               </tr></thead>
               <tbody className="divide-y divide-slate-50">
                 {shownUsers.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">ไม่มีผู้ใช้ในสถานะนี้</td></tr>}
-                {shownUsers.map((u) => {
+                {userPg.slice(shownUsers).map((u) => {
                   const rs = ROLE_STYLE[u.role] || ROLE_STYLE.User;
                   const st = u.status || "active";
                   const sm = STATUS_META[st] || STATUS_META.active;
@@ -196,6 +198,7 @@ export default function Admin({ user }: { user: User }) {
               </tbody>
             </table>
           </TableWrap>
+          {shownUsers.length > 0 && <Pager pg={userPg} unit="คน" />}
         </Card>
         </>
       ) : (
@@ -206,7 +209,7 @@ export default function Admin({ user }: { user: User }) {
           </div>
           {depts.length === 0 ? <EmptyState title="ยังไม่มีแผนก" /> : (
             <div className="flex flex-col divide-y divide-slate-50">
-              {depts.map((d) => editDept?.id === d.id ? (
+              {deptPg.slice(depts).map((d) => editDept?.id === d.id ? (
                 <div key={d.id} className="flex items-center gap-2 py-2">
                   <input autoFocus className={inputClass + " min-w-0 flex-1 sm:max-w-md sm:flex-none"} value={editDept?.name ?? ""} onChange={(e) => setEditDept({ id: d.id, name: e.target.value })}
                     onKeyDown={(e) => { if (e.key === "Enter") saveDept(); if (e.key === "Escape") setEditDept(null); }} />
@@ -224,6 +227,7 @@ export default function Admin({ user }: { user: User }) {
               ))}
             </div>
           )}
+          {depts.length > 0 && <Pager pg={deptPg} unit="แผนก" className="mt-3 border-t border-slate-100 pt-3" />}
         </Card>
       )}
 

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Info, Plug, RefreshCw, RotateCcw, Send, Settings2 } from "lucide-react";
 import { reportsApi, sapIssuesApi, type SapIssueDoc, type SapIssueHistory, type SapIssueLine, type SapIssues as SapIssuesData, type SapIssueSettings, type SapIssueWaiting } from "../lib/api";
 import { fmtBaht, fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
-import { Badge, Button, Card, EmptyState, Field, inputClass, Modal, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, inputClass, Modal, Spinner, useToast, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 type View = "ready" | "check" | "sending" | "failed" | "history";
@@ -51,6 +51,9 @@ export default function SapIssues({ user, data, error, reload }: { user: User; d
   useEffect(() => {
     if (view === "history") sapIssuesApi.history().then(setHistory).catch((e) => toast.push({ type: "error", msg: e.message }));
   }, [view, data]);
+
+  const total = view === "history" ? (history?.docs.length ?? 0) + (history?.manual.length ?? 0) : groups[view].length;
+  const pg = usePaging(total, view);
 
   if (error && !data) return <Card><EmptyState icon={<AlertTriangle className="h-6 w-6" />} title="โหลดข้อมูลไม่สำเร็จ" hint={error} /></Card>;
   if (!data) return <Card><Spinner label="กำลังโหลด…" /></Card>;
@@ -260,7 +263,7 @@ export default function SapIssues({ user, data, error, reload }: { user: User; d
       {view === "ready" && groups.ready.length > 0 && (
         <Card className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-700">
-            <input type="checkbox" className="h-4 w-4" checked={chosen.length === groups.ready.length} onChange={(e) => setPicked(new Set(e.target.checked ? groups.ready.map((r) => r.requisitionId) : []))} />เลือกทั้งหมด
+            <input type="checkbox" className="h-4 w-4" checked={chosen.length === groups.ready.length} onChange={(e) => setPicked(new Set(e.target.checked ? groups.ready.map((r) => r.requisitionId) : []))} />เลือกทั้งหมด ({fmtNumber(groups.ready.length)})
           </label>
           <div className="flex flex-wrap gap-2">
             {chosen.length > 0 && chosen.length < groups.ready.length && <Button variant="outline" disabled={!canSend} onClick={() => setConfirming(chosen)}>ส่งที่เลือก ({fmtNumber(chosen.length)})</Button>}
@@ -269,7 +272,12 @@ export default function SapIssues({ user, data, error, reload }: { user: User; d
         </Card>
       )}
 
-      {view === "history" && !history ? <Card><Spinner /></Card> : list.length ? <div className="flex flex-col gap-3">{list}</div>
+      {view === "history" && !history ? <Card><Spinner /></Card> : list.length ? (
+        <div className="flex scroll-mt-32 flex-col gap-3 sm:scroll-mt-20">
+          {pg.slice<ReactNode>(list)}
+          <Pager pg={pg} unit={view === "ready" || view === "check" ? "ใบเบิก" : "รายการ"} note={view === "ready" && pg.pages > 1 && "“เลือกทั้งหมด” และ “ส่งทั้งหมด” รวมทุกหน้า"} className="px-1" />
+        </div>
+      )
         : <Card><EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title={view === "history" ? "ยังไม่มีใบที่ส่งแล้ว" : "ไม่มีรายการค้าง"} /></Card>}
 
       {settingsModal}

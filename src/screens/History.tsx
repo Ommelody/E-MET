@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Search, FileText, FileDown, Eye, ClipboardList, Printer, MessageCircle } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtBaht, fmtNumber, fmtDate, fmtDateTime, statusLabel, STATUS_STYLES, STATUS_LABELS } from "../lib/format";
-import { Button, Card, inputClass, Modal, FiscalYearSelect, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Button, Card, inputClass, Modal, FiscalYearSelect, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 export default function History({ user, onChat }: { user: User; onChat?: (reqId: string) => void }) {
@@ -13,6 +13,8 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
   const [detail, setDetail] = useState<any | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [deptOptions, setDeptOptions] = useState<string[]>([]);
+
+  const pg = usePaging(rows.length, rows);
 
   const load = () => {
     setLoading(true);
@@ -64,7 +66,7 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
         ) : (
           <>
           <CardList>
-            {rows.map((r) => {
+            {pg.slice(rows).map((r) => {
               const s = STATUS_STYLES[r.status] || { bg: "#f1f5f9", color: "#475569" };
               return (
                 <ListCard key={r.id} onClick={() => openDetail(r.id)}>
@@ -104,7 +106,7 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {rows.map((r) => {
+                {pg.slice(rows).map((r) => {
                   const s = STATUS_STYLES[r.status] || { bg: "#f1f5f9", color: "#475569" };
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/50">
@@ -127,6 +129,7 @@ export default function History({ user, onChat }: { user: User; onChat?: (reqId:
               </tbody>
             </table>
           </TableWrap>
+          <Pager pg={pg} unit="ใบ" />
           </>
         )}
       </Card>

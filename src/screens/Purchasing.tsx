@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { purchasingApi, reportsApi, settingsApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
 import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
-import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 export default function Purchasing({ user }: { user: User }) {
@@ -20,6 +20,8 @@ export default function Purchasing({ user }: { user: User }) {
   const [p, setP] = useState({ lookbackDays: "90", leadTimeDays: "7", safetyDays: "7", reviewDays: "30", category: "", onlyNeeded: "1" });
 
   useEffect(() => { reportsApi.categories().then(setCategories).catch(() => setCategories([])); }, []);
+
+  const pg = usePaging(data?.rows?.length ?? 0);
 
   const run = async (params = p) => {
     setLoading(true);
@@ -89,7 +91,7 @@ export default function Purchasing({ user }: { user: User }) {
           <Field label="หมวดหมู่"><select className={inputClass} value={p.category} onChange={(e) => setP({ ...p, category: e.target.value })}><option value="">ทั้งหมด</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
           <Field label="แสดงผล"><select className={inputClass} value={p.onlyNeeded} onChange={(e) => setP({ ...p, onlyNeeded: e.target.value })}><option value="1">เฉพาะที่ต้องสั่งซื้อ</option><option value="0">ทุกรายการ</option></select></Field>
         </div>
-        <div className="mt-4 flex justify-end"><Button className="w-full sm:w-auto" onClick={() => run()} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
+        <div className="mt-4 flex justify-end"><Button className="w-full sm:w-auto" onClick={() => { pg.setPage(1); run(); }} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}คำนวณใหม่</Button></div>
       </Card>
 
       {/* สรุป */}
@@ -107,7 +109,7 @@ export default function Purchasing({ user }: { user: User }) {
         ) : (
           <>
           <CardList>
-            {data.rows.map((r: any) => (
+            {pg.slice<any>(data.rows).map((r: any) => (
               <ListCard key={r.id} className={r.needToOrder ? "border-amber-200 bg-amber-50/40" : ""}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></div>
@@ -139,7 +141,7 @@ export default function Purchasing({ user }: { user: User }) {
                 <th className="px-4 py-3 text-center">สถานะ</th>{canEdit && <th className="px-4 py-3"></th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-50">
-                {data.rows.map((r: any) => (
+                {pg.slice<any>(data.rows).map((r: any) => (
                   <tr key={r.id} className={`hover:bg-slate-50/50 ${r.needToOrder ? "bg-amber-50/30" : ""}`}>
                     <td className="px-4 py-3"><div className="font-medium text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></td>
                     <td className="px-4 py-3 text-center"><span className={r.needToOrder ? "font-bold text-amber-600" : "text-slate-600"}>{fmtNumber(r.currentStock)}</span> <span className="text-slate-400">{r.unit}</span></td>
@@ -154,6 +156,7 @@ export default function Purchasing({ user }: { user: User }) {
               </tbody>
             </table>
           </TableWrap>
+          <Pager pg={pg} />
           </>
         )}
       </Card>

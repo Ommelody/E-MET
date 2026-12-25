@@ -4,9 +4,8 @@ import * as XLSX from "xlsx";
 import { stockAdjustApi, type StockAdjustment } from "../lib/api";
 import { firstOfMonthISO, fmtBaht, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
 import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
-import { Button, Card, CardList, EmptyState, FiscalYearSelect, inputClass, ListCard, PageHeader, Spinner, TableWrap, useToast } from "../ui";
+import { Button, Card, CardList, EmptyState, FiscalYearSelect, inputClass, ListCard, PageHeader, Spinner, TableWrap, useToast, usePaging, Pager } from "../ui";
 
-const MAX_SHOWN = 300;
 const signed = (n: number) => (n > 0 ? "+" : "") + fmtNumber(n);
 const tone = (n: number) => (n > 0 ? "text-emerald-600" : n < 0 ? "text-rose-600" : "text-slate-500");
 
@@ -43,6 +42,7 @@ export default function StockAdjust({ onOpenCount, onOpenMovement }: { onOpenCou
   }, [found]);
   const picked = byReason.some(([k]) => k === reason) ? reason : "";
   const rows = picked ? found.filter((r) => r.reason === picked) : found;
+  const pg = usePaging(rows.length, `${range.startDate}|${range.endDate}|${picked}|${query}`);
   const plus = rows.filter((r) => r.diff > 0);
   const minus = rows.filter((r) => r.diff < 0);
   const value = (list: StockAdjustment[]) => list.reduce((s, r) => s + r.value, 0);
@@ -110,7 +110,7 @@ export default function StockAdjust({ onOpenCount, onOpenMovement }: { onOpenCou
           {!rows.length ? <EmptyState icon={<SlidersHorizontal className="h-6 w-6" />} title="ไม่มีการปรับยอดในช่วงนี้" hint="กด “ปรับยอดวัสดุ” เพื่อเริ่ม หรือเลือกช่วงวันที่อื่น" /> : (
             <>
               <CardList bp="xl">
-                {rows.slice(0, MAX_SHOWN).map((r) => (
+                {pg.slice(rows).map((r) => (
                   <ListCard key={r.id}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.itemName}</div><div className="font-mono text-[11px] text-slate-400">{r.itemCode}</div></div>
@@ -131,7 +131,7 @@ export default function StockAdjust({ onOpenCount, onOpenMovement }: { onOpenCou
                     <th className="px-3 py-3 text-right">ส่วนต่าง</th><th className="px-3 py-3 text-right">มูลค่า</th><th className="px-3 py-3">เหตุผล</th><th className="px-3 py-3">ผู้ปรับ</th><th className="px-3 py-3" />
                   </tr></thead>
                   <tbody className="divide-y divide-slate-50">
-                    {rows.slice(0, MAX_SHOWN).map((r) => (
+                    {pg.slice(rows).map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50/50">
                         <td className="whitespace-nowrap px-4 py-3 text-slate-500">{fmtDateTime(r.timestamp)}<div className="font-mono text-[11px] text-slate-400">{r.id}</div></td>
                         <td className="px-3 py-3"><div className="font-medium text-slate-700">{r.itemName}</div><div className="font-mono text-[11px] text-slate-400">{r.itemCode}</div></td>
@@ -146,7 +146,7 @@ export default function StockAdjust({ onOpenCount, onOpenMovement }: { onOpenCou
                   </tbody>
                 </table>
               </TableWrap>
-              {rows.length > MAX_SHOWN && <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">แสดง {MAX_SHOWN} จาก {fmtNumber(rows.length)} รายการ ดูทั้งหมดได้จากปุ่ม Excel</div>}
+              <Pager pg={pg} />
             </>
           )}
         </Card>
