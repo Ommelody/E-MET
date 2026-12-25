@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # สร้างแพ็คติดตั้งสำเร็จรูป (zip) สำหรับนำระบบไปติดตั้งที่หน่วยงานอื่น
-# ใช้:  bash scripts/make-install-package.sh <โฟลเดอร์ปลายทาง> [คู่มือการติดตั้ง.pdf] [คู่มือการใช้งาน.pdf]
+# ใช้:  bash scripts/make-install-package.sh <โฟลเดอร์ปลายทาง> [คู่มือการติดตั้ง.pdf] [คู่มือการใช้งาน.pdf] [คู่มือติดตั้งตัวเชื่อมต่อ-SAP.pdf]
+#       (ไม่ระบุคู่มือการใช้งาน = ใช้ไฟล์ที่ติดมากับระบบ public/manual/)
 # ไฟล์ app/ มาจาก commit ปัจจุบัน (HEAD) — commit งานให้เรียบร้อยก่อนรัน
 set -euo pipefail
 cd "$(dirname "$0")/.."
-OUT="${1:?ระบุโฟลเดอร์ปลายทาง}"; INSTALL_PDF="${2:-}"; USER_PDF="${3:-}"
+OUT="${1:?ระบุโฟลเดอร์ปลายทาง}"; INSTALL_PDF="${2:-}"; USER_PDF="${3:-public/manual/thamc-e-material-manual.pdf}"; SAP_PDF="${4:-}"
 VERSION="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
 NAME="E-Material-ติดตั้ง"
 STAGE="$(mktemp -d)/$NAME"
-mkdir -p "$STAGE/app" "$STAGE/1-ฐานข้อมูล" "$STAGE/2-แม่แบบนำเข้าข้อมูล" "$OUT"
+SAP_DIR="$STAGE/3-ตัวเชื่อมต่อ-SAP"
+mkdir -p "$STAGE/app" "$STAGE/1-ฐานข้อมูล" "$STAGE/2-แม่แบบนำเข้าข้อมูล" "$SAP_DIR" "$OUT"
 
 # ซอร์สโค้ดที่จำเป็นต่อการ build/deploy เท่านั้น (ไม่รวมไฟล์เก่าที่ค้างอยู่ใน root ของ repo)
 APP_PATHS=(index.html package.json package-lock.json tsconfig.json vite.config.ts wrangler.toml
@@ -21,7 +23,11 @@ sed -i.bak 's/^name = "e-met"/name = "e-material"/' "$STAGE/app/wrangler.toml" &
 
 cp install/database/*.sql "$STAGE/1-ฐานข้อมูล/"
 cp install/templates/* "$STAGE/2-แม่แบบนำเข้าข้อมูล/"
-cp "install/คู่มือการติดตั้ง.md" "$STAGE/"
+cp "install/คู่มือการติดตั้ง.md" "install/คู่มือติดตั้งตัวเชื่อมต่อ-SAP.md" "$STAGE/"
+# ตัวเชื่อมต่อ SAP (เครื่อง Windows) — หน่วยงานใหม่ใช้ฐาน Production เป็นค่าเริ่มต้น
+git archive HEAD connector/sap/emet_sap_connector.py connector/sap/config.example.ini connector/sap/README.md | tar -x -C "$SAP_DIR" --strip-components=2
+sed -i.bak 's/^environment = demo$/environment = production/' "$SAP_DIR/config.example.ini" && rm -f "$SAP_DIR/config.example.ini.bak"
+[ -n "$SAP_PDF" ] && cp "$SAP_PDF" "$STAGE/คู่มือติดตั้งตัวเชื่อมต่อ-SAP.pdf"
 [ -n "$INSTALL_PDF" ] && cp "$INSTALL_PDF" "$STAGE/คู่มือการติดตั้ง.pdf"
 [ -n "$USER_PDF" ] && cp "$USER_PDF" "$STAGE/คู่มือการใช้งาน.pdf"
 cat > "$STAGE/อ่านก่อน.txt" <<TXT
@@ -31,6 +37,7 @@ THAMC e-Material — แพ็คติดตั้งระบบ (เวอร
   1. สร้างโปรเจกต์ Supabase แล้วรัน 1-ฐานข้อมูล/01-schema.sql และ 02-initial-data.sql ใน SQL Editor
   2. ดับเบิลคลิก app/install/install-windows.bat (ต้องมี Node.js 20+) แล้วกรอก Supabase URL + Secret key
   3. เข้าสู่ระบบ admin / Admin@1234 แล้วเปลี่ยนรหัสผ่านทันที
+  4. (ไม่บังคับ) เชื่อม SAP Business One: ดู "คู่มือติดตั้งตัวเชื่อมต่อ-SAP.pdf" และโฟลเดอร์ 3-ตัวเชื่อมต่อ-SAP
 TXT
 
 ZIP="$(cd "$OUT" && pwd)/$NAME-$VERSION.zip"
