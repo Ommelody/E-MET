@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2, SlidersHorizontal, ClipboardList } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
-import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 const ACTION_META: Record<string, { label: string; icon: any; color: string; bg: string }> = {
@@ -38,15 +38,20 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
 
 const ACTIONS = ["-- All --", ...Object.keys(ACTION_META)];
 
+/** เซิร์ฟเวอร์ให้มากสุดเท่านี้ต่อครั้ง (ล่าสุดก่อน) */
+const MAX_ROWS = 500;
+
 export default function Audit({ user }: { user: User }) {
   const toast = useToast();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ action: "-- All --", actor: "", startDate: "", endDate: todayISO() });
 
+  const pg = usePaging(rows.length, rows);
+
   const load = () => {
     setLoading(true);
-    auditApi.list(user, filters).then(setRows).catch((e) => toast.push({ type: "error", msg: e.message })).finally(() => setLoading(false));
+    auditApi.list(user, { ...filters, limit: MAX_ROWS }).then(setRows).catch((e) => toast.push({ type: "error", msg: e.message })).finally(() => setLoading(false));
   };
   useEffect(load, []);
 
@@ -78,7 +83,7 @@ export default function Audit({ user }: { user: User }) {
         ) : (
           <>
           <CardList>
-            {rows.map((r) => {
+            {pg.slice(rows).map((r) => {
               const m = ACTION_META[r.action] || { label: r.action, icon: ScrollText, color: "#475569", bg: "#f1f5f9" };
               const Icon = m.icon;
               return (
@@ -99,7 +104,7 @@ export default function Audit({ user }: { user: User }) {
                 <th className="px-4 py-3">เวลา</th><th className="px-4 py-3">ผู้ใช้งาน</th><th className="px-4 py-3">การกระทำ</th><th className="px-4 py-3">รายละเอียด</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-50">
-                {rows.map((r) => {
+                {pg.slice(rows).map((r) => {
                   const m = ACTION_META[r.action] || { label: r.action, icon: ScrollText, color: "#475569", bg: "#f1f5f9" };
                   const Icon = m.icon;
                   return (
@@ -114,7 +119,7 @@ export default function Audit({ user }: { user: User }) {
               </tbody>
             </table>
           </TableWrap>
-          <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">แสดง {rows.length} รายการล่าสุด</div>
+          <Pager pg={pg} note={rows.length >= MAX_ROWS && "เฉพาะรายการล่าสุด เลือกช่วงวันที่เพื่อดูที่เก่ากว่านี้"} />
           </>
         )}
       </Card>

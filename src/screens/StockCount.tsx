@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { inventoryApi, stockCountApi } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
 import { notifyStockChanged } from "../lib/stockEvents";
-import { Button, Card, Field, inputClass, Modal, PageHeader, Spinner, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Button, Card, Field, inputClass, Modal, PageHeader, Spinner, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 /** หัวตารางของใบนับสต๊อก — ชุดเดียวกับใบนับที่พิมพ์จากหน้ารายงาน */
@@ -217,6 +217,7 @@ export default function StockCount({ user }: { user: User }) {
     return c;
   }, [rows]);
   const shown = (rows || []).filter((r) => filter === "all" || r.status === filter);
+  const pg = usePaging(shown.length, `${fileName}|${filter}`);
   const diffRows = (rows || []).filter((r) => r.status === "diff");
 
   const exportPreview = () => {
@@ -353,7 +354,7 @@ export default function StockCount({ user }: { user: User }) {
               <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-500">ยืนยันปรับยอดได้เฉพาะ Admin / Manager — ส่ง “Export ผลเทียบ” ให้ผู้อนุมัติได้</div>
             )}
             <CardList bp="xl">
-              {shown.length === 0 ? <div className="py-10 text-center text-sm text-slate-400 md:col-span-2">ไม่มีรายการ</div> : shown.slice(0, 500).map((r) => {
+              {shown.length === 0 ? <div className="py-10 text-center text-sm text-slate-400 md:col-span-2">ไม่มีรายการ</div> : pg.slice(shown).map((r) => {
                 const moved = r.sheetQty != null && r.systemQty != null && r.sheetQty !== r.systemQty;
                 return (
                   <ListCard key={r.key}>
@@ -388,7 +389,7 @@ export default function StockCount({ user }: { user: User }) {
                 <tbody className="divide-y divide-slate-50">
                   {shown.length === 0 ? (
                     <tr><td colSpan={9} className="py-10 text-center text-slate-400">ไม่มีรายการ</td></tr>
-                  ) : shown.slice(0, 500).map((r) => {
+                  ) : pg.slice(shown).map((r) => {
                     const moved = r.sheetQty != null && r.systemQty != null && r.sheetQty !== r.systemQty;
                     return (
                       <tr key={r.key} className="hover:bg-slate-50/50">
@@ -410,7 +411,7 @@ export default function StockCount({ user }: { user: User }) {
                 </tbody>
               </table>
             </TableWrap>
-            {shown.length > 500 && <div className="border-t border-slate-100 px-4 py-2 text-xs text-slate-400">แสดง 500 จาก {shown.length} รายการ — ดูทั้งหมดได้จาก “Export ผลเทียบ”</div>}
+            {shown.length > 0 && <Pager pg={pg} />}
           </Card>
         </>
       )}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, XCircle, PackageCheck, Inbox, ChevronDown, ChevronRight, Search, Loader2, ClipboardList, MessageCircle, PackageX, Lock } from "lucide-react";
 import { requisitionApi } from "../lib/api";
 import { fmtNumber, fmtDate } from "../lib/format";
-import { Button, Card, inputClass, Spinner, EmptyState, PageHeader, Badge, useToast } from "../ui";
+import { Button, Card, inputClass, Spinner, EmptyState, PageHeader, Badge, useToast, usePaging, Pager } from "../ui";
 
 type Level = "manager" | "stock" | "backorder";
 import type { User } from "../types";
@@ -63,8 +63,12 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
 
   const toggleExpand = (id: string) => setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const toggleSelect = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const allSelected = rows.length > 0 && selected.size === rows.length;
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
+  const pg = usePaging(rows.length, rows);
+  const pageRows = pg.slice(rows);
+  // ช่องติ๊กบนหัวตารางเลือกเฉพาะหน้าที่เห็นอยู่ ใบที่เลือกไว้ในหน้าอื่นยังอยู่
+  const pageSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
+  const togglePage = () => setSelected((s) => { const n = new Set(s); pageRows.forEach((r) => (pageSelected ? n.delete(r.id) : n.add(r.id))); return n; });
+  const allSelected = selected.size === rows.length;
 
   const setItem = (reqId: string, itemId: string, patch: any) =>
     setDraft((d) => ({ ...d, [reqId]: { ...d[reqId], [itemId]: { ...d[reqId][itemId], ...patch } } }));
@@ -167,8 +171,8 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
           {/* header row */}
           <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-xs font-semibold text-slate-500 sm:gap-4 sm:px-5">
             <label className="flex cursor-pointer items-center gap-3 sm:contents">
-              <input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-5 w-5 cursor-pointer sm:h-4 sm:w-4" />
-              <span className="sm:hidden">เลือกทั้งหมด ({rows.length} ใบ)</span>
+              <input type="checkbox" checked={pageSelected} onChange={togglePage} aria-label="เลือกทุกใบในหน้านี้" className="h-5 w-5 cursor-pointer sm:h-4 sm:w-4" />
+              <span className="sm:hidden">{pg.pages > 1 ? `เลือกทั้งหน้านี้ (${pageRows.length} ใบ)` : `เลือกทั้งหมด (${rows.length} ใบ)`}</span>
             </label>
             <span className="hidden w-6 sm:block"></span>
             <span className="hidden flex-1 sm:block">เลขที่ใบเบิก</span>
@@ -177,8 +181,17 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
             <span className="hidden w-32 lg:block">วัตถุประสงค์โดยย่อ</span>
           </div>
 
+          {pg.pages > 1 && pageSelected && (
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b border-slate-100 bg-brand-50/60 px-4 py-2 text-xs text-slate-600">
+              {allSelected ? <>เลือกครบทุกหน้าแล้ว {fmtNumber(rows.length)} ใบ</> : <>เลือกครบ {pageRows.length} ใบในหน้านี้แล้ว</>}
+              <button onClick={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} className="cursor-pointer border-none bg-transparent p-0 font-semibold text-brand-700 hover:underline">
+                {allSelected ? "ยกเลิกที่เลือก" : `เลือกทั้ง ${fmtNumber(rows.length)} ใบทุกหน้า`}
+              </button>
+            </div>
+          )}
+
           <div className="divide-y divide-slate-100">
-            {rows.map((r) => {
+            {pageRows.map((r) => {
               const isOpen = expanded.has(r.id);
               const items = itemsOf(r);
               return (
@@ -270,6 +283,7 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
               );
             })}
           </div>
+          <Pager pg={pg} unit="ใบ" />
         </Card>
       )}
 

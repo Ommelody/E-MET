@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, PackageCheck, Plug, RefreshCw, RotateCcw, Settings2, Undo2 } from "lucide-react";
 import { sapReceiptsApi, type SapReceiptLine, type SapReceipts as SapReceiptsData, type SapReceiptSettings } from "../lib/api";
 import { fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
-import { Badge, Button, Card, EmptyState, Field, inputClass, Modal, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, inputClass, Modal, Spinner, useToast, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 type View = "ready" | "check" | "revised" | "history";
@@ -10,6 +10,8 @@ const VIEW_LABEL: Record<View, string> = { ready: "พร้อมรับ", ch
 const viewOf = (l: SapReceiptLine): View => (l.status === "received" ? "revised" : l.problem ? "check" : "ready");
 /** เกินเวลานี้ถือว่าไม่ได้ดึงตามรอบ (ปกติทุก 30 นาที) */
 const STALE_MS = 2 * 3600_000;
+/** แบ่งหน้าตามใบรับ เพราะหนึ่งใบมีได้หลายรายการ */
+const DOCS_PER_PAGE = 10;
 
 const signed = (n: number) => (n > 0 ? "+" : "") + fmtNumber(n);
 /** จัดกลุ่มตามใบรับ โดยคงลำดับเดิม */
@@ -65,11 +67,14 @@ export default function SapReceipts({ user }: { user: User }) {
     return g;
   }, [data]);
 
+  const lines = view === "history" ? history ?? [] : groups[view];
+  const documents = byDocument(lines);
+  const pg = usePaging(documents.length, view, DOCS_PER_PAGE);
+
   if (error && !data) return <Card><EmptyState icon={<AlertTriangle className="h-6 w-6" />} title="โหลดข้อมูลไม่สำเร็จ" hint={error} /></Card>;
   if (!data) return <Card><Spinner label="กำลังโหลด…" /></Card>;
 
   const { settings, lastSync } = data;
-  const lines = view === "history" ? history ?? [] : groups[view];
   const selectable = view === "ready" || view === "revised" ? lines.filter((l) => !l.problem) : [];
   const chosen = selectable.filter((l) => picked.has(l.id));
   const stale = !!lastSync && Date.now() - new Date(lastSync.at).getTime() > STALE_MS;
@@ -234,8 +239,8 @@ export default function SapReceipts({ user }: { user: User }) {
       {view === "history" && !history ? <Card><Spinner /></Card> : !lines.length ? (
         <Card><EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title={view === "history" ? "ยังไม่มีรายการที่จัดการแล้ว" : "ไม่มีรายการค้าง"} /></Card>
       ) : (
-        <div className="flex flex-col gap-3">
-          {byDocument(lines).map((doc) => {
+        <div className="flex scroll-mt-32 flex-col gap-3 sm:scroll-mt-20">
+          {pg.slice(documents).map((doc) => {
             const d = doc[0];
             const inDoc = doc.filter((l) => selectable.includes(l));
             return (
@@ -251,6 +256,7 @@ export default function SapReceipts({ user }: { user: User }) {
               </Card>
             );
           })}
+          <Pager pg={pg} unit="ใบรับ" note={selectable.length > 0 && pg.pages > 1 && "“เลือกทั้งหมด” รวมทุกหน้า"} className="px-1" />
         </div>
       )}
 

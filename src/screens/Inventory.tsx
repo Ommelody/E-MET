@@ -3,7 +3,7 @@ import { Plus, Search, Pencil, Trash2, Package, ImageOff, QrCode, ScanLine, Tag,
 import { inventoryApi } from "../lib/api";
 import { fmtBaht, fmtNumber } from "../lib/format";
 import { notifyStockChanged, openStockAdjust, useStockChanged } from "../lib/stockEvents";
-import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
+import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import { printLocationLabel } from "../lib/qr";
 import QRScanner from "./QRScanner";
 import type { User } from "../types";
@@ -54,6 +54,7 @@ export default function Inventory({ user }: { user: User }) {
       return matchQ && matchC && matchS;
     });
   }, [items, search, category, status, canEdit]);
+  const pg = usePaging(filtered.length, `${search}|${category}|${status}`);
   const inactiveCount = useMemo(() => items.filter((i) => !i.active).length, [items]);
 
   const openAdd = () => { setEditing(null); setForm(empty); setImageFile(null); setModalOpen(true); };
@@ -155,7 +156,7 @@ export default function Inventory({ user }: { user: User }) {
         ) : (
           <>
           <CardList>
-            {filtered.map((it) => {
+            {pg.slice(filtered).map((it) => {
               const low = it.active && it.quantity <= it.minQuantity;
               return (
                 <ListCard key={it.id}>
@@ -212,7 +213,7 @@ export default function Inventory({ user }: { user: User }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {filtered.map((it) => {
+                {pg.slice(filtered).map((it) => {
                   const low = it.active && it.quantity <= it.minQuantity;
                   return (
                     <tr key={it.id} className={it.active ? "hover:bg-slate-50/50" : "bg-slate-50/70 [&>td:not(.keep)]:opacity-55"}>
@@ -259,6 +260,7 @@ export default function Inventory({ user }: { user: User }) {
               </tbody>
             </table>
           </TableWrap>
+          <Pager pg={pg} />
           </>
         )}
       </Card>

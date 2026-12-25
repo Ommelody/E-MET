@@ -3,7 +3,7 @@ import { FileSpreadsheet, Play, Loader2, FolderOpen, PackageCheck, Send } from "
 import * as XLSX from "xlsx";
 import { reportsApi, sapIssuesApi, type SapIssues as SapIssuesData } from "../lib/api";
 import { fmtBaht, fmtNumber, todayISO, firstOfMonthISO } from "../lib/format";
-import { Card, Button, inputClass, Modal, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap } from "../ui";
+import { Card, Button, inputClass, Modal, PageHeader, useToast, FiscalYearSelect, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import SapIssues from "./SapIssues";
 import type { User } from "../types";
 
@@ -59,6 +59,8 @@ function GoodIssueFile({ onMarked }: { onMarked: () => void }) {
   const [marking, setMarking] = useState(false);
 
   useEffect(() => { reportsApi.categories().then(setCategories).catch(() => setCategories([])); }, []);
+
+  const pg = usePaging(rows.length, rows);
 
   const run = async () => {
     setLoading(true); setRan(true);
@@ -137,7 +139,7 @@ function GoodIssueFile({ onMarked }: { onMarked: () => void }) {
         ) : (
           <>
           <CardList bp="xl">
-            {rows.map((r, i) => (
+            {pg.slice(rows).map((r, i) => (
               <ListCard key={i}>
                 <div className="text-sm font-semibold leading-snug text-slate-700">{r["Item Description"]}</div>
                 <div className="font-mono text-[11px] text-indigo-600">{r["Item No."]}</div>
@@ -159,7 +161,7 @@ function GoodIssueFile({ onMarked }: { onMarked: () => void }) {
                 <th className="px-3 py-3 text-center">Whse</th><th className="px-3 py-3 text-center">Business Type</th><th className="px-3 py-3 text-center">Department</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-50">
-                {rows.map((r, i) => (
+                {pg.slice(rows).map((r, i) => (
                   <tr key={i} className="hover:bg-slate-50/50">
                     <td className="px-3 py-2.5 font-mono text-indigo-600">{r["Item No."]}</td>
                     <td className="px-3 py-2.5 text-slate-700">{r["Item Description"]}</td>
@@ -175,7 +177,7 @@ function GoodIssueFile({ onMarked }: { onMarked: () => void }) {
               </tbody>
             </table>
           </TableWrap>
-          <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">รวม {fmtNumber(rows.length)} รายการ · คอลัมน์ที่ส่งออกครบตามเทมเพลต SAP (A–N)</div>
+          <Pager pg={pg} note="ไฟล์ที่ส่งออกมีครบทุกรายการ และครบทุกคอลัมน์ตามเทมเพลต SAP (A–N)" />
           </>
         )}
       </Card>

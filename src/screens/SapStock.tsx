@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { sapStockApi, type SapStock as SapStockData } from "../lib/api";
 import { fmtDateTime, fmtNumber, todayISO } from "../lib/format";
 import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
-import { Badge, Button, Card, CardList, EmptyState, inputClass, ListCard, PageHeader, Spinner, TableWrap } from "../ui";
+import { Badge, Button, Card, CardList, EmptyState, inputClass, ListCard, PageHeader, Spinner, TableWrap, usePaging, Pager } from "../ui";
 import type { User } from "../types";
 
 type RowStatus = "diff" | "match" | "notInSap" | "sapOnly";
@@ -30,7 +30,6 @@ const STATUS: Record<RowStatus, { label: string; bg: string; color: string }> = 
   sapOnly: { label: "มีเฉพาะใน SAP", bg: "#e0f2fe", color: "#0369a1" },
 };
 const FILTERS: (RowStatus | "all")[] = ["diff", "all", "match", "notInSap", "sapOnly"];
-const MAX_SHOWN = 500;
 /** เกินเวลานี้ถือว่ายอดเก่า (ตัวกลางตั้งไว้ทุก 30 นาที) */
 const STALE_MS = 2 * 3600_000;
 
@@ -95,6 +94,8 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
     const q = norm(query);
     return rows.filter((r) => (filter === "all" || r.status === filter) && (!q || norm(r.code).includes(q) || norm(r.name).includes(q)));
   }, [rows, filter, query]);
+
+  const pg = usePaging(shown.length, `${filter}|${query}`);
 
   const snap = data?.snapshot;
   const stale = !!snap && Date.now() - new Date(snap.readAt).getTime() > STALE_MS;
@@ -175,7 +176,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
             {!shown.length ? <EmptyState title="ไม่มีรายการตามเงื่อนไข" /> : (
               <>
                 <CardList>
-                  {shown.slice(0, MAX_SHOWN).map((r) => (
+                  {pg.slice(shown).map((r) => (
                     <ListCard key={r.status + r.code}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -202,7 +203,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
                       <th className="px-3 py-3 text-right">จองใน SAP</th><th className="px-3 py-3 text-right">กำลังสั่งซื้อ</th><th className="px-3 py-3">สถานะ</th><th className="px-3 py-3" />
                     </tr></thead>
                     <tbody className="divide-y divide-slate-50">
-                      {shown.slice(0, MAX_SHOWN).map((r) => (
+                      {pg.slice(shown).map((r) => (
                         <tr key={r.status + r.code} className="hover:bg-slate-50/50">
                           <td className="whitespace-nowrap px-4 py-2.5 font-mono text-indigo-600">{r.code}</td>
                           <td className="px-3 py-2.5 text-slate-700">{r.name}</td>
@@ -219,7 +220,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
                     </tbody>
                   </table>
                 </TableWrap>
-                {shown.length > MAX_SHOWN && <div className="border-t border-slate-100 px-4 py-2 text-xs text-slate-400">แสดง {MAX_SHOWN} จาก {fmtNumber(shown.length)} รายการ — ดูทั้งหมดได้จากปุ่ม Export</div>}
+                <Pager pg={pg} />
               </>
             )}
           </Card>
