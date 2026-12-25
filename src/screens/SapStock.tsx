@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileSpreadsheet, Info, Plug, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Info, Plug, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import * as XLSX from "xlsx";
 import { sapStockApi, type SapStock as SapStockData } from "../lib/api";
 import { fmtDateTime, fmtNumber, todayISO } from "../lib/format";
+import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
 import { Badge, Button, Card, CardList, EmptyState, inputClass, ListCard, PageHeader, Spinner, TableWrap } from "../ui";
 import type { User } from "../types";
 
 type RowStatus = "diff" | "match" | "notInSap" | "sapOnly";
 interface Row {
+  id: number | null; // รหัสภายในของวัสดุใน E-MET (null = มีเฉพาะใน SAP)
   code: string;
   name: string;
   emetUnit: string;
@@ -47,7 +49,7 @@ function compare(data: SapStockData): Row[] {
     const emetQty = Number(it.quantity) || 0;
     const diff = s ? round(s[3] - emetQty) : 0;
     return {
-      code: it.code, name: it.name, emetUnit: it.unit || "", sapUnit: s?.[2] || "",
+      id: it.id, code: it.code, name: it.name, emetUnit: it.unit || "", sapUnit: s?.[2] || "",
       emetQty, sapQty: s ? s[3] : null, committed: s?.[4] ?? 0, onOrder: s?.[5] ?? 0, diff,
       unitDiffers: !!s && !!it.unit && !!s[2] && norm(it.unit) !== norm(s[2]),
       status: !s ? "notInSap" : diff === 0 ? "match" : "diff",
@@ -55,7 +57,7 @@ function compare(data: SapStockData): Row[] {
   });
   for (const s of sap.values()) {
     rows.push({
-      code: s[0], name: s[1], emetUnit: "", sapUnit: s[2], emetQty: null, sapQty: s[3],
+      id: null, code: s[0], name: s[1], emetUnit: "", sapUnit: s[2], emetQty: null, sapQty: s[3],
       committed: s[4], onOrder: s[5], diff: 0, unitDiffers: false, status: "sapOnly",
     });
   }
@@ -81,6 +83,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
     }
   };
   useEffect(() => { load(); }, []);
+  useStockChanged(load);
 
   const rows = useMemo(() => (data ? compare(data) : []), [data]);
   const counts = useMemo(() => {
@@ -112,6 +115,9 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
   const unitText = (r: Row) => (r.unitDiffers ? `${r.emetUnit} / ${r.sapUnit}` : r.emetUnit || r.sapUnit);
   const diffText = (r: Row) => r.status === "diff" ? <b className={r.diff > 0 ? "text-emerald-600" : "text-rose-600"}>{signed(r.diff)}</b> : r.status === "match" ? "0" : "–";
   const qty = (n: number | null) => (n == null ? "–" : fmtNumber(n));
+  const adjustButton = (r: Row) => r.id != null && r.status !== "match" && (
+    <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => openStockAdjust({ itemId: String(r.id), via: "เทียบยอด SAP" })}><SlidersHorizontal className="h-3.5 w-3.5" />ปรับยอด</Button>
+  );
   const badges = (r: Row) => (
     <span className="inline-flex flex-wrap gap-1">
       <Badge {...STATUS[r.status]}>{STATUS[r.status].label}</Badge>
@@ -123,7 +129,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
     <div>
       <PageHeader
         title="เทียบยอด SAP"
-        subtitle="ยอดคงเหลือที่อ่านจาก SAP เทียบกับยอดในระบบ — ดูอย่างเดียว ไม่เปลี่ยนยอดในระบบและไม่เขียนกลับไปที่ SAP"
+        subtitle="ยอดคงเหลือที่อ่านจาก SAP เทียบกับยอดในระบบ — ถ้ายอดในระบบผิด กดปรับยอดพร้อมเหตุผลได้ หน้านี้ไม่เขียนกลับไปที่ SAP"
         action={
           <div className="flex flex-wrap gap-2">
             {user.role === "Admin" && <Button size="sm" variant="outline" onClick={onOpenSettings}><Plug className="h-3.5 w-3.5" />ตั้งค่าเชื่อมต่อ</Button>}
@@ -183,7 +189,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
                         <div><div className="text-[11px] text-slate-400">SAP</div><div className="font-semibold text-slate-700">{qty(r.sapQty)}</div></div>
                         <div className="text-right"><div className="text-[11px] text-slate-400">ส่วนต่าง</div><div className="text-slate-700">{diffText(r)}</div></div>
                       </div>
-                      <div className="mt-1.5 text-[11px] text-slate-400">หน่วย {unitText(r) || "–"}{r.sapQty != null && ` · จอง ${fmtNumber(r.committed)} · กำลังสั่ง ${fmtNumber(r.onOrder)}`}</div>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400"><span>หน่วย {unitText(r) || "–"}{r.sapQty != null && ` · จอง ${fmtNumber(r.committed)} · กำลังสั่ง ${fmtNumber(r.onOrder)}`}</span>{adjustButton(r)}</div>
                     </ListCard>
                   ))}
                 </CardList>
@@ -193,7 +199,7 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
                       <th className="px-4 py-3">รหัส</th><th className="px-3 py-3">ชื่อวัสดุ</th><th className="px-3 py-3">หน่วย</th>
                       <th className="px-3 py-3 text-right">E-MET</th><th className="px-3 py-3 text-right">SAP</th>
                       <th className="px-3 py-3 text-right" title="SAP ลบ E-MET">ส่วนต่าง</th>
-                      <th className="px-3 py-3 text-right">จองใน SAP</th><th className="px-3 py-3 text-right">กำลังสั่งซื้อ</th><th className="px-4 py-3">สถานะ</th>
+                      <th className="px-3 py-3 text-right">จองใน SAP</th><th className="px-3 py-3 text-right">กำลังสั่งซื้อ</th><th className="px-3 py-3">สถานะ</th><th className="px-3 py-3" />
                     </tr></thead>
                     <tbody className="divide-y divide-slate-50">
                       {shown.slice(0, MAX_SHOWN).map((r) => (
@@ -206,7 +212,8 @@ export default function SapStock({ user, onOpenSettings }: { user: User; onOpenS
                           <td className="px-3 py-2.5 text-right">{diffText(r)}</td>
                           <td className="px-3 py-2.5 text-right text-slate-500">{r.sapQty == null ? "–" : fmtNumber(r.committed)}</td>
                           <td className="px-3 py-2.5 text-right text-slate-500">{r.sapQty == null ? "–" : fmtNumber(r.onOrder)}</td>
-                          <td className="px-4 py-2.5">{badges(r)}</td>
+                          <td className="px-3 py-2.5">{badges(r)}</td>
+                          <td className="px-3 py-1.5 text-right">{adjustButton(r)}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -88,9 +88,9 @@
 ### `transaction_logs` (บันทึกความเคลื่อนไหวสต๊อก)
 | คอลัมน์ | ชนิด | หมายเหตุ |
 |--------|------|---------|
-| transaction_id | text (PK) | `TRN/GRN/GI...-YYMMDDNNNN` |
+| transaction_id | text (PK) | `TRN/GRN/ADJ...-YYMMDDNNNN` |
 | timestamp | timestamptz | |
-| type | text | `Goods Receipt` \| `Requisition Issue` |
+| type | text | `Goods Receipt` \| `Requisition Issue` \| `Goods Receipt Reversal` \| `Stock Count Adjustment` \| `Stock Adjustment` (ปรับยอดพร้อมเหตุผล เหตุผลอยู่ต้น `notes`) |
 | reference_no | text | |
 | item_id | int8 | |
 | item_code | text | |

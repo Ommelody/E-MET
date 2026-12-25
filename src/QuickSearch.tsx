@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, X, Loader2, MapPin, PackageSearch, ImageOff, Tag, Ruler, AlertTriangle, Hand, Coins, Clock } from "lucide-react";
+import { Search, X, Loader2, MapPin, PackageSearch, ImageOff, Tag, Ruler, AlertTriangle, Hand, Coins, Clock, SlidersHorizontal } from "lucide-react";
 import { inventoryApi } from "./lib/api";
+import { openStockAdjust, useStockChanged } from "./lib/stockEvents";
 import { Modal } from "./ui";
 import { fmtBaht, fmtDateTime } from "./lib/format";
 
@@ -11,7 +12,7 @@ const DEBOUNCE_MS = 300;
 const cache = new Map<string, Hit[]>(); // จำผลค้นหาในรอบนี้ ลดการยิง API ซ้ำ
 
 /** ช่องค้นหาวัสดุด่วนบนแถบบน: พิมพ์รหัสหรือชื่อ → แสดงคงเหลือ (on-hand) */
-export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () => void }) {
+export default function QuickSearch({ onOpenInventory, canAdjust }: { onOpenInventory?: () => void; canAdjust?: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -24,6 +25,8 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
   const mobileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const reqId = useRef(0);
+  // ยอดเปลี่ยนแล้ว ผลค้นหาที่จำไว้ใช้ไม่ได้
+  useStockChanged(() => { cache.clear(); setQ(""); setHits([]); });
 
   // ค้นหาแบบ debounce
   useEffect(() => {
@@ -177,7 +180,8 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
       )}
 
       {detail && createPortal(
-        <ItemDetail hit={detail} onClose={() => setDetail(null)} onOpenInventory={onOpenInventory ? () => { setDetail(null); onOpenInventory(); } : undefined} />,
+        <ItemDetail hit={detail} onClose={() => setDetail(null)}
+          onAdjust={canAdjust ? () => { openStockAdjust({ itemId: detail.id, via: "ค้นหาด่วน" }); setDetail(null); } : undefined} onOpenInventory={onOpenInventory ? () => { setDetail(null); onOpenInventory(); } : undefined} />,
         document.body
       )}
     </>
@@ -187,7 +191,7 @@ export default function QuickSearch({ onOpenInventory }: { onOpenInventory?: () 
 interface Detail extends Hit { category: string; maxIssueQuantity: number | null; unitPrice: number; updatedAt: string | null; imageUrl: string | null; }
 
 /** ป็อบอัพรายละเอียดวัสดุ: แสดงข้อมูลจากผลค้นหาทันที แล้วโหลดส่วนที่เหลือ (รูป หมวด ราคา ฯลฯ) */
-function ItemDetail({ hit, onClose, onOpenInventory }: { hit: Hit; onClose: () => void; onOpenInventory?: () => void }) {
+function ItemDetail({ hit, onClose, onOpenInventory, onAdjust }: { hit: Hit; onClose: () => void; onOpenInventory?: () => void; onAdjust?: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
   const [imgOk, setImgOk] = useState(true);
@@ -251,7 +255,12 @@ function ItemDetail({ hit, onClose, onOpenInventory }: { hit: Hit; onClose: () =
         <Row icon={Clock} label="แก้ไขข้อมูลล่าสุด" value={v(it.updatedAt ? fmtDateTime(it.updatedAt) : "-")} />
       </div>
 
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        {onAdjust && (
+          <button onClick={onAdjust} className="flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
+            <SlidersHorizontal className="h-4 w-4" />ปรับยอด
+          </button>
+        )}
         {onOpenInventory && (
           <button onClick={onOpenInventory} className="flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
             <PackageSearch className="h-4 w-4" />ไปหน้าคลังพัสดุ

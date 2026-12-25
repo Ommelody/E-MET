@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Pencil, Trash2, Package, ImageOff, QrCode, ScanLine, Tag } from "lucide-react";
+import { Plus, Search, Pencil, Trash2, Package, ImageOff, QrCode, ScanLine, Tag, SlidersHorizontal } from "lucide-react";
 import { inventoryApi } from "../lib/api";
 import { fmtBaht, fmtNumber } from "../lib/format";
+import { notifyStockChanged, openStockAdjust, useStockChanged } from "../lib/stockEvents";
 import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap } from "../ui";
 import { printLocationLabel } from "../lib/qr";
 import QRScanner from "./QRScanner";
@@ -28,14 +29,19 @@ export default function Inventory({ user }: { user: User }) {
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanned, setScanned] = useState<any | null>(null);
-  const [adjustQty, setAdjustQty] = useState("");
-  const [savingAdjust, setSavingAdjust] = useState(false);
 
-  const load = () => {
-    setLoading(true);
-    inventoryApi.list().then(setItems).catch((e) => toast.push({ type: "error", msg: e.message })).finally(() => setLoading(false));
+  // เงียบ = โหลดยอดใหม่โดยไม่ล้างหน้าจอ (คงตำแหน่งที่เลื่อนไว้)
+  const load = (quiet = false) => {
+    if (!quiet) setLoading(true);
+    inventoryApi.list().then((list) => {
+      setItems(list);
+      // ฟอร์มแก้ไขที่เปิดค้างอยู่ให้แสดงยอดล่าสุด (ข้อมูลที่กำลังแก้ยังอยู่)
+      setEditing((cur: any) => (cur ? list.find((i) => i.id === cur.id) ?? cur : cur));
+    }).catch((e) => toast.push({ type: "error", msg: e.message })).finally(() => setLoading(false));
   };
-  useEffect(load, []);
+  useEffect(() => load(), []);
+  useStockChanged(() => load(true));
+  const adjust = (itemId: string, via = "คลังพัสดุ") => { setScanned(null); openStockAdjust({ itemId, via }); };
 
   const categories = useMemo(() => [...new Set(items.map((i) => i.category).filter(Boolean))].sort(), [items]);
   const filtered = useMemo(() => {
@@ -75,11 +81,13 @@ export default function Inventory({ user }: { user: User }) {
     setSaving(true);
     try {
       let id = editing?.id;
-      if (editing) await inventoryApi.update(editing.id, { ...form, originalQuantity: editing.quantity });
+      const { quantity, ...info } = form; // ยอดของวัสดุเดิมแก้ผ่านปุ่ม "ปรับยอด" เท่านั้น
+      if (editing) await inventoryApi.update(editing.id, info);
       else { const r = await inventoryApi.create(form); id = r.id; }
       if (imageFile && id) await inventoryApi.uploadImage(id, imageFile.base64, imageFile.mime);
       toast.push({ type: "success", msg: editing ? "แก้ไขวัสดุสำเร็จ" : "เพิ่มวัสดุสำเร็จ" });
       setModalOpen(false);
+      if (!editing && Number(quantity) > 0) notifyStockChanged();
       load();
     } catch (e: any) {
       toast.push({ type: "error", msg: e.message });
@@ -111,25 +119,8 @@ export default function Inventory({ user }: { user: User }) {
     const key = (text || "").trim().toLowerCase();
     const found = items.find((i) => (i.code || "").toLowerCase() === key)
       || items.find((i) => (i.code || "").toLowerCase().includes(key) || (i.name || "").toLowerCase().includes(key));
-    if (found) { setScanned(found); setAdjustQty(String(found.quantity)); }
+    if (found) setScanned(found);
     else toast.push({ type: "error", msg: `ไม่พบพัสดุจากรหัส: ${text}` });
-  };
-
-  const saveAdjust = async () => {
-    if (!scanned) return;
-    const q = parseInt(adjustQty);
-    if (isNaN(q) || q < 0) return toast.push({ type: "error", msg: "จำนวนไม่ถูกต้อง" });
-    setSavingAdjust(true);
-    try {
-      await inventoryApi.update(scanned.id, {
-        code: scanned.code, name: scanned.name, category: scanned.category, unit: scanned.unit,
-        quantity: q, originalQuantity: scanned.quantity, minQuantity: scanned.minQuantity,
-        maxIssueQuantity: scanned.maxIssueQuantity ?? "", unitPrice: scanned.unitPrice, location: scanned.location,
-      });
-      toast.push({ type: "success", msg: "ปรับปรุงสต๊อกสำเร็จ" });
-      setScanned(null); load();
-    } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
-    finally { setSavingAdjust(false); }
   };
 
   return (
@@ -198,6 +189,7 @@ export default function Inventory({ user }: { user: User }) {
                         <input type="checkbox" className="h-5 w-5 cursor-pointer accent-brand" checked={!it.active} disabled={toggling === it.id} onChange={() => toggleActive(it)} />Inactive
                       </label>
                       <Button size="sm" variant="outline" onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)"><Tag className="h-4 w-4" />ป้าย QR</Button>
+                      <Button size="sm" variant="outline" onClick={() => adjust(it.id)}><SlidersHorizontal className="h-4 w-4" />ปรับยอด</Button>
                       <Button size="sm" variant="outline" onClick={() => openEdit(it)}><Pencil className="h-4 w-4" />แก้ไข</Button>
                       {user.role === "Admin" && <Button size="sm" variant="outline" className="text-rose-600" onClick={() => remove(it)} aria-label="ลบ"><Trash2 className="h-4 w-4" /></Button>}
                     </div>
@@ -255,6 +247,7 @@ export default function Inventory({ user }: { user: User }) {
                         <td className="keep px-2.5 py-3 xl:px-4">
                           <div className="flex justify-end gap-1">
                             <button onClick={() => printLocationLabel(it)} title="พิมพ์ป้าย Location (QR)" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-sky-50 hover:text-sky-600"><Tag className="h-4 w-4" /></button>
+                            <button onClick={() => adjust(it.id)} title="ปรับยอดพร้อมเหตุผล" aria-label={`ปรับยอด ${it.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button>
                             <button onClick={() => openEdit(it)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
                             {user.role === "Admin" && <button onClick={() => remove(it)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>}
                           </div>
@@ -276,7 +269,17 @@ export default function Inventory({ user }: { user: User }) {
           <Field label="ชื่อวัสดุ *"><input className={inputClass} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="หมวดหมู่"><input className={inputClass} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></Field>
           <Field label="หน่วยนับ"><input className={inputClass} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></Field>
-          <Field label="จำนวนคงเหลือ"><input type="number" className={inputClass} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
+          {editing ? (
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold text-slate-600">จำนวนคงเหลือ</span>
+              <div className="flex items-center justify-between gap-2 py-1">
+                <span className="text-sm font-bold text-slate-800">{fmtNumber(editing.quantity)} <span className="font-normal text-slate-400">{editing.unit}</span></span>
+                <Button size="sm" variant="outline" onClick={() => adjust(editing.id)}><SlidersHorizontal className="h-4 w-4" />ปรับยอด</Button>
+              </div>
+            </div>
+          ) : (
+            <Field label="ยอดตั้งต้น"><input type="number" min={0} className={inputClass} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
+          )}
           <Field label="จุดสั่งซื้อขั้นต่ำ"><input type="number" className={inputClass} value={form.minQuantity} onChange={(e) => setForm({ ...form, minQuantity: e.target.value })} /></Field>
           <Field label="จำนวนเบิกสูงสุด/ครั้ง (เว้นว่าง=ไม่จำกัด)"><input type="number" min={0} className={inputClass} value={form.maxIssueQuantity} onChange={(e) => setForm({ ...form, maxIssueQuantity: e.target.value })} placeholder="ไม่จำกัด" /></Field>
           <Field label="ราคาต่อหน่วย"><input type="number" step="0.01" className={inputClass} value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} /></Field>
@@ -321,19 +324,10 @@ export default function Inventory({ user }: { user: User }) {
               <div><div className="text-[11px] text-slate-400">คงเหลือปัจจุบัน</div><div className="font-bold text-slate-800">{fmtNumber(scanned.quantity)} {scanned.unit}</div></div>
               <div><div className="text-[11px] text-slate-400">ราคา/หน่วย</div><div className="text-slate-700">{fmtBaht(scanned.unitPrice)}</div></div>
             </div>
-            {canEdit ? (
-              <div className="mt-4">
-                <Field label="ปรับปรุงยอดคงเหลือ (นับสต๊อกจริง)">
-                  <input type="number" min={0} className={inputClass} value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} />
-                </Field>
-                <div className="mt-5 flex justify-end gap-2">
-                  <Button variant="outline" onClick={() => setScanned(null)}>ปิด</Button>
-                  <Button onClick={saveAdjust} disabled={savingAdjust}>{savingAdjust ? "กำลังบันทึก…" : "บันทึกสต๊อก"}</Button>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 flex justify-end"><Button variant="outline" onClick={() => setScanned(null)}>ปิด</Button></div>
-            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setScanned(null)}>ปิด</Button>
+              {canEdit && <Button onClick={() => adjust(scanned.id, "สแกน QR")}><SlidersHorizontal className="h-4 w-4" />ปรับยอด</Button>}
+            </div>
           </div>
         )}
       </Modal>

@@ -1,6 +1,6 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
-import { isInbound, RECEIPT_REVERSAL_TYPE, STOCK_COUNT_TYPE } from "../lib/transactions";
+import { isAdjustment, isInbound, movementLabel, RECEIPT_REVERSAL_TYPE } from "../lib/transactions";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
 export const movementRouter = Router().allow("Admin", "Manager", "Staff");
@@ -43,9 +43,10 @@ movementRouter.get("/", async (req, res) => {
       (byItem[l.item_id] ||= []).push({
         transactionId: l.transaction_id,
         timestamp: l.timestamp,
-        type: l.type, // "Goods Receipt" | "Requisition Issue" | "Stock Count Adjustment"
+        type: l.type, // "Goods Receipt" | "Requisition Issue" | "Stock Count Adjustment" | "Stock Adjustment"
+        typeLabel: movementLabel(l),
         isReceipt: isInbound(l),
-        isAdjustment: l.type === STOCK_COUNT_TYPE,
+        isAdjustment: isAdjustment(l),
         isReversal: l.type === RECEIPT_REVERSAL_TYPE,
         referenceNo: l.reference_no,
         quantityChange: l.quantity_change,

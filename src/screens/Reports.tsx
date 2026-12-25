@@ -22,6 +22,7 @@ const REPORT_TYPES = [
   { id: "summaryByDepartment", name: "11. สรุปการจ่ายพัสดุรายแผนก (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
   { id: "summaryByItem", name: "12. สรุปการจ่ายพัสดุรายรายการ (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
   { id: "summaryByMonth", name: "13. สรุปการจ่ายพัสดุรายเดือน (ปีงบประมาณ)", dated: true, source: "approvedIssued", summary: true },
+  { id: "stockAdjustments", name: "14. การปรับปรุงสต๊อก พร้อมเหตุผล (Stock Adjustment)", dated: true },
 ] as { id: string; name: string; dated: boolean; source?: string; summary?: boolean }[];
 
 // ── รวมยอดรายงานสรุป จากแถวของรายงาน "ใบจ่ายพัสดุสำเร็จ" ──────────
@@ -115,7 +116,11 @@ const SPEC: Record<string, { headers: string[]; map: (r: any) => any[] }> = {
   },
   stockMovement: {
     headers: ["เวลา", "ประเภท", "รหัสพัสดุ", "ชื่อพัสดุ", "เปลี่ยนแปลง", "หน่วย", "คงเหลือ", "อ้างอิง", "โดย/รับโดย", "หมายเหตุ"],
-    map: (r) => [fmtDateTime(r.timestamp), r.isReceipt ? "รับเข้า" : r.type === "Goods Receipt Reversal" ? "ยกเลิก/คืนรับเข้า" : "จ่ายออก", r.itemCode, r.itemName, `${r.quantityChange > 0 ? "+" : ""}${r.quantityChange} ${r.unit}`, r.unit, r.newStockQuantity, r.referenceNo, r.receivedBy, r.notes],
+    map: (r) => [fmtDateTime(r.timestamp), r.typeLabel, r.itemCode, r.itemName, `${r.quantityChange > 0 ? "+" : ""}${r.quantityChange} ${r.unit}`, r.unit, r.newStockQuantity, r.referenceNo, r.receivedBy, r.notes],
+  },
+  stockAdjustments: {
+    headers: ["เลขที่", "เวลา", "รหัสพัสดุ", "ชื่อพัสดุ", "ยอดเดิม", "ยอดใหม่", "ส่วนต่าง", "หน่วย", "มูลค่า", "เหตุผล", "รายละเอียด", "อ้างอิง", "ผู้ปรับ"],
+    map: (r) => [r.id, fmtDateTime(r.timestamp), r.itemCode, r.itemName, fmtNumber(r.from), fmtNumber(r.to), `${r.diff > 0 ? "+" : ""}${fmtNumber(r.diff)}`, r.unit, fmtBaht(r.value), r.reason, r.detail, r.referenceNo, r.by],
   },
   stockOnhand: {
     headers: ["รหัส", "ชื่อวัสดุ", "หมวดหมู่", "ที่ตั้ง", "คงเหลือ", "หน่วย", "Min Stock", "ราคา/หน่วย", "มูลค่ารวม", "สถานะ"],
@@ -351,7 +356,7 @@ export default function Reports({ user }: { user: User }) {
                   <div key={i} className="flex items-center justify-between py-2">
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium text-slate-700">{m.itemName}</div>
-                      <div className="text-[10px] text-slate-400">{fmtDateTime(m.timestamp)}</div>
+                      <div className="text-[10px] text-slate-400">{fmtDateTime(m.timestamp)} · {m.typeLabel}</div>
                     </div>
                     <span className={`ml-2 shrink-0 text-xs font-bold ${m.isReceipt ? "text-emerald-600" : "text-rose-600"}`}>{m.quantityChange > 0 ? "+" : ""}{m.quantityChange} {m.unit}</span>
                   </div>

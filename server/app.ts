@@ -18,6 +18,7 @@ import { sapReceiptsRouter } from "./modules/sapReceipts";
 import { sapItemsRouter } from "./modules/sapItems";
 import { sapIssuesRouter } from "./modules/sapIssues";
 import { badgesRouter } from "./modules/badges";
+import { stockAdjustRouter } from "./modules/stockAdjust";
 import { settingsRouter } from "./modules/settings";
 import { manualRouter } from "./modules/manual";
 import { connectionsRouter } from "./modules/connections";
@@ -73,6 +74,7 @@ export const app = new App()
   .use("/api/purchasing", purchasingRouter)
   .use("/api/audit", auditRouter)
   .use("/api/stock-count", stockCountRouter)
+  .use("/api/stock-adjust", stockAdjustRouter)
   .use("/api/sap-stock", sapStockRouter)
   .use("/api/sap-receipts", sapReceiptsRouter)
   .use("/api/sap-items", sapItemsRouter)

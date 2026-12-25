@@ -110,6 +110,18 @@ export const stockCountApi = {
   apply: (body: any) => request<any>("/stock-count/apply", { method: "POST", body: JSON.stringify(body) }),
 };
 
+/** 1 ครั้งของการปรับยอด (ปรับรายรายการ หรือปรับตามผลตรวจนับ) */
+export interface StockAdjustment {
+  id: string; timestamp: string; itemId: string | null; itemCode: string; itemName: string; unit: string;
+  from: number; to: number; diff: number; value: number; reason: string; detail: string;
+  referenceNo: string; username: string; by: string; source: string;
+}
+export const stockAdjustApi = {
+  list: (filters: { startDate: string; endDate: string }) => request<{ rows: StockAdjustment[]; truncated: boolean }>(`/stock-adjust${qs(filters)}`),
+  save: (body: { itemId: string; expectedQuantity: number; newQuantity: number; reason: string; detail: string; referenceNo: string; via: string }) =>
+    request<{ success: boolean; id: string; quantity: number; diff: number }>("/stock-adjust", { method: "POST", body: JSON.stringify(body) }),
+};
+
 /** ยอดคงเหลือจาก SAP — แถว: [รหัส, ชื่อ, หน่วย, คงเหลือ, จองแล้ว, กำลังสั่งซื้อ] */
 export type SapRow = [string, string, string, number, number, number];
 export interface SapStock {
