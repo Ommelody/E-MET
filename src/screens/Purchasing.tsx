@@ -1,11 +1,19 @@
-import { useEffect, useState } from "react";
-import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshCw, Loader2, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ShoppingCart, AlertTriangle, Settings2, FileSpreadsheet, Info, RefreshCw, Loader2, SlidersHorizontal, FilePlus2, FileText, X } from "lucide-react";
 import * as XLSX from "xlsx";
-import { purchasingApi, reportsApi, settingsApi } from "../lib/api";
-import { fmtBaht, fmtNumber, todayISO } from "../lib/format";
+import { purchaseRequestApi, purchasingApi, reportsApi, settingsApi, type PurchaseRequest, type PurchaseRequests } from "../lib/api";
+import { fmtBaht, fmtDate, fmtNumber, todayISO } from "../lib/format";
 import { openStockAdjust, useStockChanged } from "../lib/stockEvents";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, Badge, Modal, Field, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
+import PurchaseRequestForm, { type PurchaseRequestDraft } from "./PurchaseRequestForm";
+import PurchaseRequestList from "./PurchaseRequestList";
 import type { User } from "../types";
+
+const DAYS_PER_MONTH = 30;
+/** แสดง "ทำใบแล้ว" ข้างรายการที่มีใบอายุไม่เกินนี้ กันทำใบซ้ำระหว่างรอของ */
+const RECENT_DOC_DAYS = 90;
+/** จำนวนรายการสูงสุดต่อใบ (ตรงกับ server/modules/purchaseRequests.ts) */
+const MAX_DOC_ITEMS = 100;
 
 export default function Purchasing({ user }: { user: User }) {
   const toast = useToast();
@@ -44,6 +52,70 @@ export default function Purchasing({ user }: { user: User }) {
 
   useStockChanged(() => run());
 
+  // ── ใบเสนอความต้องการซื้อ ──
+  const [tab, setTab] = useState<"reorder" | "docs">("reorder");
+  const [docs, setDocs] = useState<PurchaseRequests | null>(null);
+  const [draft, setDraft] = useState<PurchaseRequestDraft | null>(null);
+  // เก็บทั้งแถว เพื่อเลือกข้ามหมวดหมู่ได้ (คำนวณใหม่แล้วรายการที่เลือกไว้ยังอยู่)
+  const [selected, setSelected] = useState<Map<string, any>>(new Map());
+  const loadDocs = () => { purchaseRequestApi.list().then(setDocs).catch((e) => toast.push({ type: "error", msg: e.message })); };
+  useEffect(loadDocs, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!data?.rows) return;
+    setSelected((cur) => {
+      if (!cur.size) return cur;
+      const next = new Map(cur);
+      data.rows.forEach((r: any) => { if (next.has(String(r.id))) next.set(String(r.id), r); });
+      return next;
+    });
+  }, [data]);
+
+  const recentDocs = useMemo(() => {
+    const since = Date.now() - RECENT_DOC_DAYS * 86400_000;
+    const m = new Map<string, PurchaseRequest>();
+    docs?.rows.forEach((d) => { // ใหม่สุดก่อน จึงเก็บใบแรกที่เจอ
+      if (d.status === "active" && new Date(d.createdAt).getTime() >= since) d.items.forEach((i) => { if (!m.has(i.itemId)) m.set(i.itemId, d); });
+    });
+    return m;
+  }, [docs]);
+  const docOf = (r: any) => recentDocs.get(String(r.id));
+  const nameHints = useMemo(() => [...new Set((docs?.rows ?? []).flatMap((d) => d.committee).filter(Boolean))], [docs]);
+
+  const toggle = (rows: any[]) => setSelected((cur) => {
+    const next = new Map(cur);
+    const allOn = rows.every((r) => next.has(String(r.id)));
+    rows.forEach((r) => (allOn ? next.delete(String(r.id)) : next.set(String(r.id), r)));
+    return next;
+  });
+  const needed: any[] = (data?.rows ?? []).filter((r: any) => r.needToOrder);
+  const allNeededOn = needed.length > 0 && needed.every((r) => selected.has(String(r.id)));
+
+  const notReady = () => {
+    if (docs?.ready !== false) return false;
+    toast.push({ type: "error", msg: "ฐานข้อมูลนี้ยังไม่พร้อม ผู้ดูแลระบบต้องรันไฟล์ supabase-purchase-requests.sql ก่อน" });
+    return true;
+  };
+  const startDoc = (rows: any[]) => {
+    if (notReady()) return;
+    if (rows.length > MAX_DOC_ITEMS) return toast.push({ type: "error", msg: `ใบหนึ่งใส่ได้ไม่เกิน ${MAX_DOC_ITEMS} รายการ` });
+    const repeated = rows.filter(docOf);
+    if (repeated.length && !window.confirm(`มี ${repeated.length} รายการที่ทำใบไปแล้ว เช่น ${repeated[0].name} (${docOf(repeated[0])!.id})\nต้องการทำใบใหม่อีกหรือไม่`)) return;
+    const mine = docs?.rows.find((d) => d.createdBy === user.username); // ใช้หน่วยงาน เบอร์ และวิธีคิด VAT จากใบล่าสุดของตัวเอง
+    setDraft({
+      docDate: todayISO(), kind: "buy", department: mine?.department || user.department || "", phone: mine?.phone || "", budgetRef: "",
+      vatMode: mine?.vatMode || "add", committee: [],
+      note: rows.every((r) => r.needToOrder) ? "เพื่อเติมสต๊อกคลังพัสดุ เนื่องจากยอดคงเหลือถึงจุดสั่งซื้อ" : "",
+      items: rows.map((r) => ({
+        itemId: String(r.id), code: r.code, name: r.name, unit: r.unit, monthlyUsage: Math.round(r.avgDailyUsage * DAYS_PER_MONTH),
+        quantity: r.suggestedQty, unitPrice: Number(r.unitPrice) || 0,
+      })),
+    });
+  };
+  const onDocSaved = (doc: PurchaseRequest) => {
+    if (!draft?.id) setSelected((cur) => { const next = new Map(cur); doc.items.forEach((i) => next.delete(i.itemId)); return next; });
+    setDraft(null); loadDocs();
+  };
+
   const openEdit = (row: any) => {
     setEditItem(row);
     setEditForm({
@@ -80,6 +152,19 @@ export default function Purchasing({ user }: { user: User }) {
       <PageHeader title="จุดสั่งซื้ออัตโนมัติ" subtitle="คำนวณจุดสั่งซื้อจากอัตราการใช้จริง พร้อมแนะนำปริมาณสั่งและมูลค่า"
         action={<div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto"><Button variant="outline" onClick={() => setShowManual(true)}><Info className="h-4 w-4" />คู่มือ & สูตร</Button><Button variant="success" onClick={exportExcel}><FileSpreadsheet className="h-4 w-4" />ออกใบขอซื้อ (Excel)</Button></div>} />
 
+      <div className="mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+        {([["reorder", "จุดสั่งซื้อ", ShoppingCart], ["docs", "ใบเสนอความต้องการซื้อ", FileText]] as const).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id)} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-3 py-2 text-sm font-semibold transition sm:px-4 ${tab === id ? "bg-white text-slate-800 shadow-sm" : "bg-transparent text-slate-500"}`}><Icon className="h-4 w-4" />{label}{id === "docs" && !!docs?.rows.length && <span className="text-xs font-normal text-slate-400">{fmtNumber(docs.rows.length)}</span>}</button>
+        ))}
+      </div>
+
+      {docs?.ready === false && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"><Info className="mt-0.5 h-4 w-4 shrink-0" /><div>ยังทำใบเสนอความต้องการซื้อไม่ได้ ผู้ดูแลระบบต้องรันไฟล์ <code>supabase-purchase-requests.sql</code> ใน Supabase ของฐานข้อมูลนี้ก่อน</div></div>
+      )}
+
+      {tab === "docs" && <PurchaseRequestList data={docs} onChanged={loadDocs} onEdit={(d) => setDraft(d)} />}
+
+      {tab === "reorder" && <>
       {/* พารามิเตอร์ที่ผู้ใช้ปรับได้ */}
       <Card className="mb-4 p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><Settings2 className="h-4 w-4 text-brand" />พารามิเตอร์การคำนวณ (ปรับได้)</div>
@@ -108,11 +193,14 @@ export default function Purchasing({ user }: { user: User }) {
           <EmptyState icon={<ShoppingCart className="h-6 w-6" />} title="ไม่มีรายการที่ต้องสั่งซื้อ" hint="สต๊อกทุกรายการยังสูงกว่าจุดสั่งซื้อ" />
         ) : (
           <>
+          {needed.length > 0 && (
+            <label className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-4 py-3 text-xs font-semibold text-slate-600 lg:hidden"><input type="checkbox" checked={allNeededOn} onChange={() => toggle(needed)} className="h-4 w-4 cursor-pointer accent-[var(--brand)]" />เลือกทุกรายการที่ต้องสั่งซื้อ ({fmtNumber(needed.length)})</label>
+          )}
           <CardList>
             {pg.slice<any>(data.rows).map((r: any) => (
               <ListCard key={r.id} className={r.needToOrder ? "border-amber-200 bg-amber-50/40" : ""}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></div>
+                  <div className="flex min-w-0 items-start gap-2.5"><span className="pt-0.5"><input type="checkbox" checked={selected.has(String(r.id))} onChange={() => toggle([r])} aria-label={`เลือก ${r.name}`} className="h-4 w-4 cursor-pointer accent-[var(--brand)]" /></span><div className="min-w-0"><div className="text-sm font-semibold leading-snug text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div>{docOf(r) && <button onClick={() => { setTab("docs"); }} className="mt-0.5 cursor-pointer border-none bg-transparent p-0 text-left text-[11px] font-semibold text-brand-700 hover:underline">ทำใบแล้ว {docOf(r)!.id} · {fmtDate(docOf(r)!.docDate + "T00:00:00")}</button>}</div></div>
                   <div className="flex shrink-0 items-center gap-1">
                     {r.needToOrder ? <Badge bg="#fef3c7" color="#b45309">ต้องสั่งซื้อ</Badge> : <Badge bg="#dcfce7" color="#15803d">เพียงพอ</Badge>}
                     {canEdit && <button onClick={() => openStockAdjust({ itemId: String(r.id), via: "จุดสั่งซื้ออัตโนมัติ" })} aria-label={`ปรับยอด ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button>}
@@ -130,12 +218,14 @@ export default function Purchasing({ user }: { user: User }) {
                     <span className="text-slate-500">≈ <b className="text-slate-700">{fmtBaht(r.estimatedCost)}</b></span>
                   </div>
                 )}
+                <Button variant="outline" size="sm" className="mt-2.5 w-full" onClick={() => startDoc([r])}><FilePlus2 className="h-3.5 w-3.5" />ทำใบเสนอความต้องการซื้อ</Button>
               </ListCard>
             ))}
           </CardList>
           <TableWrap>
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold text-slate-500">
+                <th className="w-10 py-3 pl-4"><input type="checkbox" checked={allNeededOn} disabled={!needed.length} onChange={() => toggle(needed)} title={`เลือกทุกรายการที่ต้องสั่งซื้อ (${needed.length})`} aria-label="เลือกทุกรายการที่ต้องสั่งซื้อ" className="h-4 w-4 cursor-pointer accent-[var(--brand)]" /></th>
                 <th className="px-4 py-3">วัสดุ</th><th className="px-4 py-3 text-center">คงเหลือ</th><th className="px-4 py-3 text-center">ใช้/วัน</th>
                 <th className="px-4 py-3 text-center">จุดสั่งซื้อ</th><th className="px-4 py-3 text-center">แนะนำสั่ง</th><th className="px-4 py-3 text-right">มูลค่าประมาณ</th>
                 <th className="px-4 py-3 text-center">สถานะ</th>{canEdit && <th className="px-4 py-3"></th>}
@@ -143,14 +233,15 @@ export default function Purchasing({ user }: { user: User }) {
               <tbody className="divide-y divide-slate-50">
                 {pg.slice<any>(data.rows).map((r: any) => (
                   <tr key={r.id} className={`hover:bg-slate-50/50 ${r.needToOrder ? "bg-amber-50/30" : ""}`}>
-                    <td className="px-4 py-3"><div className="font-medium text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div></td>
+                    <td className="py-3 pl-4"><input type="checkbox" checked={selected.has(String(r.id))} onChange={() => toggle([r])} aria-label={`เลือก ${r.name}`} className="h-4 w-4 cursor-pointer accent-[var(--brand)]" /></td>
+                    <td className="px-4 py-3"><div className="font-medium text-slate-700">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.code} · {r.location}</div>{docOf(r) && <button onClick={() => { setTab("docs"); }} className="mt-0.5 cursor-pointer border-none bg-transparent p-0 text-left text-[11px] font-semibold text-brand-700 hover:underline">ทำใบแล้ว {docOf(r)!.id} · {fmtDate(docOf(r)!.docDate + "T00:00:00")}</button>}</td>
                     <td className="px-4 py-3 text-center"><span className={r.needToOrder ? "font-bold text-amber-600" : "text-slate-600"}>{fmtNumber(r.currentStock)}</span> <span className="text-slate-400">{r.unit}</span></td>
                     <td className="px-4 py-3 text-center text-slate-500">{r.avgDailyUsage}</td>
                     <td className="px-4 py-3 text-center text-slate-600">{fmtNumber(r.reorderPoint)}</td>
                     <td className="px-4 py-3 text-center font-bold text-indigo-600">{r.needToOrder ? fmtNumber(r.suggestedQty) : "-"}</td>
                     <td className="px-4 py-3 text-right text-slate-700">{r.needToOrder ? fmtBaht(r.estimatedCost) : "-"}</td>
                     <td className="px-4 py-3 text-center">{r.needToOrder ? <Badge bg="#fef3c7" color="#b45309">ต้องสั่งซื้อ</Badge> : <Badge bg="#dcfce7" color="#15803d">เพียงพอ</Badge>}</td>
-                    {canEdit && <td className="px-4 py-3"><div className="flex justify-end gap-1"><button onClick={() => openStockAdjust({ itemId: String(r.id), via: "จุดสั่งซื้ออัตโนมัติ" })} title="ปรับยอด" aria-label={`ปรับยอด ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button><button onClick={() => openEdit(r)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="ตั้งค่ารายวัสดุ"><Settings2 className="h-4 w-4" /></button></div></td>}
+                    {canEdit && <td className="px-4 py-3"><div className="flex justify-end gap-1"><button onClick={() => startDoc([r])} title="ทำใบเสนอความต้องการซื้อรายการนี้" aria-label={`ทำใบเสนอความต้องการซื้อ ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-brand-700 hover:bg-brand-50"><FilePlus2 className="h-4 w-4" /></button><button onClick={() => openStockAdjust({ itemId: String(r.id), via: "จุดสั่งซื้ออัตโนมัติ" })} title="ปรับยอด" aria-label={`ปรับยอด ${r.name}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-brand-50 hover:text-brand-800"><SlidersHorizontal className="h-4 w-4" /></button><button onClick={() => openEdit(r)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="ตั้งค่ารายวัสดุ"><Settings2 className="h-4 w-4" /></button></div></td>}
                   </tr>
                 ))}
               </tbody>
@@ -160,6 +251,18 @@ export default function Purchasing({ user }: { user: User }) {
           </>
         )}
       </Card>
+
+      {selected.size > 0 && (
+        <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-lg lg:bottom-4">
+          <div className="flex items-center gap-2 text-sm text-slate-600">เลือก <b className="text-slate-800">{fmtNumber(selected.size)}</b> รายการ
+            <button onClick={() => setSelected(new Map())} className="inline-flex cursor-pointer items-center gap-1 border-none bg-transparent text-xs text-slate-400 hover:text-rose-600"><X className="h-3.5 w-3.5" />ล้าง</button>
+          </div>
+          <Button className="w-full sm:w-auto" onClick={() => startDoc([...selected.values()])}><FilePlus2 className="h-4 w-4" />ทำใบเสนอความต้องการซื้อ 1 ใบ</Button>
+        </div>
+      )}
+      </>}
+
+      {draft && <PurchaseRequestForm key={draft.id || "new"} draft={draft} nameHints={nameHints} onClose={() => setDraft(null)} onSaved={onDocSaved} />}
 
       {/* ตั้งค่ารายวัสดุ */}
       <Modal open={!!editItem} onClose={() => setEditItem(null)} title={`ตั้งค่าจุดสั่งซื้อ: ${editItem?.name || ""}`}>
@@ -200,7 +303,9 @@ export default function Purchasing({ user }: { user: User }) {
               <li>ปรับพารามิเตอร์ให้เหมาะกับหน่วยงาน แล้วกด "คำนวณใหม่"</li>
               <li>ดูรายการที่ขึ้นสถานะ "ต้องสั่งซื้อ" (แถบสีเหลือง)</li>
               <li>ปรับค่ารายวัสดุเฉพาะตัวได้ที่ไอคอนตั้งค่า (เช่นของที่ Lead time ต่างจากปกติ)</li>
-              <li>กด "ออกใบขอซื้อ (Excel)" เพื่อดึงรายการไปดำเนินการจัดซื้อ</li>
+              <li>กดไอคอนเอกสารท้ายแถวเพื่อทำใบเสนอความต้องการซื้อเฉพาะรายการนั้น หรือติ๊กเลือกหลายรายการแล้วกด "ทำใบเสนอความต้องการซื้อ 1 ใบ"</li>
+              <li>พิมพ์ซ้ำ แก้ไข หรือยกเลิกใบได้ที่แท็บ "ใบเสนอความต้องการซื้อ"</li>
+              <li>กด "ออกใบขอซื้อ (Excel)" หากต้องการรายการทั้งหมดเป็นไฟล์ Excel</li>
             </ol>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">

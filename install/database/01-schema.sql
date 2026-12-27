@@ -541,6 +541,33 @@ grant  execute on function public.sap_issue_queue(jsonb, text, text) to service_
 grant  execute on function public.sap_issue_mark(jsonb, text) to service_role;
 grant  execute on function public.sap_issue_claim(text, integer) to service_role;
 
+-- ── ใบเสนอความต้องการซื้อ (เหมือน docs/supabase-purchase-requests.sql) ───────
+create table if not exists public.purchase_requests (
+  id               text primary key,                    -- เลขที่ เช่น PR-2026-00001 (รูปแบบตั้งได้ในเมนูตั้งค่าระบบ)
+  doc_date         date not null,
+  kind             text not null default 'buy' check (kind in ('buy', 'hire', 'rent')),
+  department       text not null default '',
+  phone            text not null default '',
+  budget_ref       text not null default '',            -- อ้างอิงงบ (ถ้ามี)
+  note             text not null default '',            -- เหตุผลที่ต้องการซื้อ
+  vat_mode         text not null default 'add' check (vat_mode in ('add', 'included', 'none')),
+  items            jsonb not null,                      -- [{itemId, code, name, unit, monthlyUsage, quantity, unitPrice, amount}]
+  committee        jsonb not null default '[]'::jsonb,  -- ชื่อกรรมการตรวจรับ เรียงตามลำดับ
+  subtotal         numeric(14,2) not null default 0,
+  vat              numeric(14,2) not null default 0,
+  total            numeric(14,2) not null default 0,
+  status           text not null default 'active' check (status in ('active', 'cancelled')),
+  cancel_reason    text not null default '',
+  created_by       text not null,
+  created_by_name  text not null default '',
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index if not exists idx_purchase_requests_created on public.purchase_requests (created_at desc);
+
+alter table public.purchase_requests enable row level security;
+grant select, insert, update, delete on public.purchase_requests to service_role;
+
 -- ── ที่เก็บไฟล์ (Storage buckets) ──────────────────────────────────────────
 -- catalog-images : รูปพัสดุ (public อ่านได้)   pdfs : ใบเบิก/ใบจ่าย (private ใช้ signed URL)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
@@ -558,4 +585,4 @@ from information_schema.tables
 where table_schema = 'public'
   and table_name in ('departments','users','inventory','catalog','requisitions','requisition_items',
                      'transaction_logs','id_counters','app_settings','audit_logs',
-                     'chat_conversations','chat_members','chat_messages','sap_receipt_lines','sap_issue_docs','sap_issue_txns');
+                     'chat_conversations','chat_members','chat_messages','sap_receipt_lines','sap_issue_docs','sap_issue_txns','purchase_requests');

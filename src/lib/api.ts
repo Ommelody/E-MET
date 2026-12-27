@@ -246,6 +246,32 @@ export const purchasingApi = {
   saveSettings: (id: string, body: any) => request<any>(`/purchasing/settings/${id}`, { method: "PUT", body: JSON.stringify(body) }),
 };
 
+export type PurchaseRequestKind = "buy" | "hire" | "rent";
+/** add = บวก VAT 7% เพิ่ม, included = ราคาที่กรอกรวม VAT แล้ว, none = ไม่มี VAT */
+export type PurchaseRequestVat = "add" | "included" | "none";
+interface PurchaseRequestHead {
+  docDate: string; kind: PurchaseRequestKind; department: string; phone: string; budgetRef: string; note: string;
+  vatMode: PurchaseRequestVat; committee: string[];
+}
+export interface PurchaseRequestInput extends PurchaseRequestHead {
+  items: { itemId: string; monthlyUsage: number; quantity: number; unitPrice: number }[];
+}
+/** ใบเสนอความต้องการซื้อ 1 ใบ */
+export interface PurchaseRequest extends PurchaseRequestHead {
+  id: string; subtotal: number; vat: number; total: number;
+  items: { itemId: string; code: string; name: string; unit: string; monthlyUsage: number; quantity: number; unitPrice: number; amount: number }[];
+  status: "active" | "cancelled"; cancelReason: string; createdBy: string; createdByName: string; createdAt: string; updatedAt: string;
+}
+/** ready = false: ฐานข้อมูลยังไม่ได้สร้างตาราง */
+export interface PurchaseRequests { ready: boolean; rows: PurchaseRequest[]; truncated: boolean }
+export const purchaseRequestApi = {
+  list: () => request<PurchaseRequests>("/purchase-requests"),
+  create: (body: PurchaseRequestInput) => post<PurchaseRequest>("/purchase-requests", body),
+  update: (id: string, updatedAt: string, body: PurchaseRequestInput) =>
+    request<PurchaseRequest>("/purchase-requests", { method: "PUT", body: JSON.stringify({ ...body, id, updatedAt }) }),
+  cancel: (id: string, updatedAt: string, reason: string) => post<PurchaseRequest>("/purchase-requests/cancel", { id, updatedAt, reason }),
+};
+
 export const auditApi = {
   log: (entry: any) => request<any>("/audit", { method: "POST", body: JSON.stringify(entry) }),
   list: (actor: User, filters: any) => request<any[]>(`/audit${qs({ ...filters, actorRole: actor.role })}`),

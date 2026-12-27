@@ -7,7 +7,7 @@ import { db } from "../supabase";
 
 export const SETTINGS_KEY = "system_settings";
 
-export type DocType = "REQ" | "GI1" | "GI2";
+export type DocType = "REQ" | "GI1" | "GI2" | "PR";
 
 export interface DocNumberConfig {
   /** ตัวอักษรนำหน้า เช่น REQ */
@@ -22,6 +22,8 @@ export interface DocNumberConfig {
   yearBasis: "calendar" | "fiscal";
   /** ส่วนวันที่ในเลขที่ และรอบการเริ่มนับใหม่: year = ปี (เริ่มใหม่ทุกปี), month = ปี+เดือน (เริ่มใหม่ทุกเดือน), none = ไม่มี (นับต่อเนื่อง) */
   period: "year" | "month" | "none";
+  /** ตัวคั่นระหว่างส่วนวันที่กับเลขรัน เช่น PR-2026-00001 (เว้นว่างได้) */
+  runSeparator: string;
   /** จำนวนหลักของเลขรัน */
   runDigits: number;
 }
@@ -35,18 +37,22 @@ export interface SystemSettings {
 }
 
 const baseDoc = (prefix: string): DocNumberConfig => ({
-  prefix, separator: "-", yearType: "AD", yearDigits: 2, yearBasis: "calendar", period: "year", runDigits: 4,
+  prefix, separator: "-", yearType: "AD", yearDigits: 2, yearBasis: "calendar", period: "year", runSeparator: "", runDigits: 4,
 });
 
 export const DOC_LABELS: Record<DocType, string> = {
   REQ: "ใบเบิกวัสดุ",
   GI1: "ใบจ่ายวัสดุ",
   GI2: "ใบจ่ายวัสดุค้างจ่าย",
+  PR: "ใบเสนอความต้องการซื้อ",
 };
 
 export const DEFAULT_SETTINGS: SystemSettings = {
   fiscalYearStartMonth: 10,
-  docNumbers: { REQ: baseDoc("REQ"), GI1: baseDoc("GI1"), GI2: baseDoc("GI2") },
+  docNumbers: {
+    REQ: baseDoc("REQ"), GI1: baseDoc("GI1"), GI2: baseDoc("GI2"),
+    PR: { ...baseDoc("PR"), yearDigits: 4, runSeparator: "-", runDigits: 5 }, // PR-2026-00001
+  },
   purchasing: { lookbackDays: 90, leadTimeDays: 7, safetyDays: 7, reviewDays: 30 },
 };
 
@@ -58,14 +64,15 @@ const clampInt = (v: any, min: number, max: number, def: number) => {
 function normalizeDoc(raw: any, def: DocNumberConfig): DocNumberConfig {
   const r = raw && typeof raw === "object" ? raw : {};
   const prefix = typeof r.prefix === "string" ? r.prefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) : def.prefix;
-  const separator = typeof r.separator === "string" && ["", "-", "/", "_", "."].includes(r.separator) ? r.separator : def.separator;
+  const sep = (v: any, d: string) => (typeof v === "string" && ["", "-", "/", "_", "."].includes(v) ? v : d);
   return {
     prefix: prefix || def.prefix,
-    separator,
+    separator: sep(r.separator, def.separator),
     yearType: r.yearType === "BE" ? "BE" : r.yearType === "AD" ? "AD" : def.yearType,
     yearDigits: r.yearDigits == 4 ? 4 : r.yearDigits == 2 ? 2 : def.yearDigits,
     yearBasis: r.yearBasis === "fiscal" ? "fiscal" : r.yearBasis === "calendar" ? "calendar" : def.yearBasis,
     period: ["year", "month", "none"].includes(r.period) ? r.period : def.period,
+    runSeparator: sep(r.runSeparator, def.runSeparator),
     runDigits: clampInt(r.runDigits, 3, 8, def.runDigits),
   };
 }
@@ -82,6 +89,7 @@ export function normalizeSettings(raw: any): SystemSettings {
       REQ: normalizeDoc(dn.REQ, d.docNumbers.REQ),
       GI1: normalizeDoc(dn.GI1, d.docNumbers.GI1),
       GI2: normalizeDoc(dn.GI2, d.docNumbers.GI2),
+      PR: normalizeDoc(dn.PR, d.docNumbers.PR),
     },
     purchasing: {
       lookbackDays: clampInt(p.lookbackDays, 1, 730, d.purchasing.lookbackDays),
@@ -129,7 +137,7 @@ export function docPeriod(cfg: DocNumberConfig, fiscalStart: number, now = new D
   const mStr = String(month).padStart(2, "0");
   const datePart = cfg.period === "none" ? "" : cfg.period === "month" ? yStr + mStr : yStr;
   return {
-    head: `${cfg.prefix}${cfg.separator}${datePart}`,
+    head: `${cfg.prefix}${cfg.separator}${datePart}${datePart ? cfg.runSeparator : ""}`,
     /** ใช้เป็นคอลัมน์ year ของตาราง id_counters (ค่าเดิม = "26") */
     periodKey: datePart || "ALL",
   };
@@ -142,6 +150,10 @@ export function formatDocNumber(cfg: DocNumberConfig, fiscalStart: number, run: 
 /** ตรวจว่าค่าที่จะบันทึกไม่ทำให้เลขที่เอกสารชนกัน */
 export function validateSettings(s: SystemSettings): string | null {
   const heads = (Object.keys(s.docNumbers) as DocType[]).map((k) => ({ k, h: s.docNumbers[k].prefix + s.docNumbers[k].separator }));
+  // ใบเสนอความต้องการซื้อต้องไม่ใช้ prefix ซ้ำกับเอกสารอื่น
+  if (heads.some((x) => x.k !== "PR" && s.docNumbers[x.k].prefix === s.docNumbers.PR.prefix)) {
+    return `ตัวอักษรนำหน้าใบเสนอความต้องการซื้อ (${s.docNumbers.PR.prefix}) ซ้ำกับเอกสารอื่น — กรุณาใช้ตัวอักษรนำหน้าที่ต่างกัน`;
+  }
   // ใบเบิกต้องไม่ใช้ prefix ซ้ำกับใบจ่าย (ใบจ่าย 2 แบบใช้ prefix ร่วมกันได้ เพราะใช้ตัวนับเดียวกัน)
   const req = heads.find((x) => x.k === "REQ")!;
   if (heads.some((x) => x.k !== "REQ" && s.docNumbers[x.k].prefix === s.docNumbers.REQ.prefix)) {

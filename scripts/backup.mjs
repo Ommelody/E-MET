@@ -31,6 +31,7 @@ const TABLES = [
   "sap_receipt_lines",
   "sap_issue_docs",
   "sap_issue_txns",
+  "purchase_requests",
   "id_counters",
   "app_settings",
   "audit_logs",
