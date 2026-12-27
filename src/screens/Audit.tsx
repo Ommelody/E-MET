@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2, SlidersHorizontal, ClipboardList } from "lucide-react";
+import { ScrollText, Search, Shield, LogIn, FilePlus2, CheckCircle2, XCircle, PackagePlus, Pencil, Trash2, Settings, UserPlus, UserCheck, UserX, Building2, SlidersHorizontal, Send, ClipboardList } from "lucide-react";
 import { auditApi } from "../lib/api";
 import { fmtDateTime, todayISO } from "../lib/format";
 import { Card, Button, inputClass, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
@@ -26,6 +26,11 @@ const ACTION_META: Record<string, { label: string; icon: any; color: string; bg:
   PR_CREATE: { label: "ออกใบเสนอซื้อ", icon: FilePlus2, color: "#4338ca", bg: "#eef2ff" },
   PR_UPDATE: { label: "แก้ไขใบเสนอซื้อ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   PR_CANCEL: { label: "ยกเลิกใบเสนอซื้อ", icon: XCircle, color: "#b91c1c", bg: "#fee2e2" },
+  SAP_PR_SEND: { label: "ส่งร่าง PR เข้า SAP", icon: Send, color: "#4338ca", bg: "#eef2ff" },
+  SAP_PR_WITHDRAW: { label: "ถอนร่าง PR จาก SAP", icon: XCircle, color: "#a16207", bg: "#fef9c3" },
+  SAP_PR_POSTED: { label: "สร้าง PR ใน SAP แล้ว", icon: CheckCircle2, color: "#15803d", bg: "#dcfce7" },
+  SAP_PR_FAILED: { label: "SAP ไม่รับร่าง PR", icon: XCircle, color: "#b91c1c", bg: "#fee2e2" },
+  SAP_PR_SETTINGS: { label: "ตั้งค่าส่ง PR เข้า SAP", icon: Settings, color: "#6d28d9", bg: "#ede9fe" },
   CREATE_INVENTORY: { label: "เพิ่มวัสดุ", icon: PackagePlus, color: "#0d9488", bg: "#ccfbf1" },
   UPDATE_INVENTORY: { label: "แก้ไขวัสดุ", icon: Pencil, color: "#a16207", bg: "#fef9c3" },
   DELETE_INVENTORY: { label: "ลบวัสดุ", icon: Trash2, color: "#b91c1c", bg: "#fee2e2" },

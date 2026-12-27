@@ -32,7 +32,7 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 
 /* ── ป้ายสถานะ ─────────────────────────────────────────────── */
 export function Badge({ children, bg, color }: { children: ReactNode; bg: string; color: string }) {
-  return <span className="inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: bg, color }}>{children}</span>;
+  return <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: bg, color }}>{children}</span>;
 }
 
 /* ── ช่องกรอก ─────────────────────────────────────────────── */

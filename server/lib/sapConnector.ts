@@ -92,3 +92,31 @@ export async function saveFactor(code: string, sapUnit: string, emetUnit: string
     detail: `แปลงหน่วย SAP: 1 ${sapUnit || "(ว่าง)"} = ${factor} ${emetUnit || "(ว่าง)"}${allItems && factor === 1 ? " (ทุกพัสดุ)" : ""}`,
   });
 }
+
+// ── ส่วนที่ใช้ร่วมกันของเอกสารที่ส่งเข้า SAP (Goods Issue และ Purchase Request) ──────
+export const DEFAULT_WAREHOUSE = "17OSS";
+/** งานที่ตัวกลางรับไปแล้วไม่แจ้งผลเกินนี้ ให้รับใหม่ (ต้องนานกว่าเวลาที่ตัวกลางใช้ต่อใบมาก) */
+export const RETRY_MINUTES = 15;
+export const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
+/** คำขึ้นต้นช่อง Remarks ใน SAP  Demo ใช้คำต่างกัน เพราะเลขเอกสารซ้ำกับ Production ได้ */
+export const markerOf = (env: string | undefined, ref: string) => `${env === "demo" ? "E-MET-DEMO" : "E-MET"} ${ref}`;
+
+export async function sapWarehouse(): Promise<string> {
+  return (await readKey<{ warehouse?: string }>("sap_settings"))?.warehouse || DEFAULT_WAREHOUSE;
+}
+export interface SapItem { code: string; unit: string; onHand: number | null }
+/** พัสดุที่ SAP มี ค้นด้วย norm(รหัส) */
+export async function loadSapItems(): Promise<Map<string, SapItem>> {
+  const [stock, items] = await Promise.all([readKey<{ items: any[][] }>("sap_stock"), readKey<{ items: any[][] }>("sap_items")]);
+  const sap = new Map<string, SapItem>();
+  // ยอดคลังใหม่กว่าข้อมูลพัสดุ จึงใส่ทีหลัง
+  items?.items?.forEach((r) => sap.set(norm(r[0]), { code: r[0], unit: r[2], onHand: r[5] }));
+  stock?.items?.forEach((r) => sap.set(norm(r[0]), { code: r[0], unit: r[2], onHand: r[3] }));
+  return sap;
+}
+/** ชื่อ Series ใน SAP ลงท้ายด้วยปีงบประมาณ 2 หลัก + เดือน เช่น GI2711 = พ.ย. 2026 */
+export function seriesTag(docDate: string, fiscalYearStartMonth: number): string {
+  const [y, m] = docDate.split("-").map(Number);
+  const fiscalYear = fiscalYearStartMonth > 1 && m >= fiscalYearStartMonth ? y + 1 : y;
+  return `${String(fiscalYear).slice(-2)}${String(m).padStart(2, "0")}`;
+}

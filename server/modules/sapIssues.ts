@@ -14,14 +14,13 @@ import { Router, requireRole } from "../lib/router";
 import { db } from "../supabase";
 import { logAudit } from "../lib/audit";
 import { bkkStartISO } from "../lib/bkkTime";
-import { allRows, factorOf, loadFactors, norm, readKey, requireConnector, saveFactor, text, validFactor, writeKey } from "../lib/sapConnector";
+import {
+  allRows, factorOf, loadFactors, loadSapItems, markerOf, norm, readKey, requireConnector, RETRY_MINUTES, round4, sapWarehouse, saveFactor, seriesTag, text, validFactor, writeKey,
+} from "../lib/sapConnector";
 import { getSettings } from "../lib/settings";
 
 const SETTINGS_KEY = "sap_issues";
 const STATUS_KEY = "sap_issues_status";
-const DEFAULT_WAREHOUSE = "17OSS";
-/** ใบที่ตัวกลางรับไปแล้วไม่แจ้งผลเกินนี้ ให้รับใหม่ (ต้องนานกว่าเวลาที่ตัวกลางใช้ต่อใบมาก) */
-const RETRY_MINUTES = 15;
 const MAX_DOCS = 200;
 const HISTORY_ROWS = 200;
 
@@ -48,7 +47,6 @@ interface Line {
 
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
 const bkkDate = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10);
-const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
 
 const missing = (error: any) => ["PGRST202", "PGRST205", "42P01", "42883"].includes(error?.code);
 function check(error: any) {
@@ -68,16 +66,8 @@ const rowsOf = (query: () => any): Promise<any[]> =>
 
 // ── แปลงรายการจ่ายเป็นเอกสาร ──────────────────────────────────
 async function loadBuilder(groups: Group[]) {
-  const [stock, items, factors, conn, system] = await Promise.all([
-    readKey<{ items: any[][] }>("sap_stock"), readKey<{ items: any[][] }>("sap_items"), loadFactors(),
-    readKey<{ warehouse?: string }>("sap_settings"), getSettings(),
-  ]);
-  // รหัส -> [รหัสใน SAP, หน่วย, คงเหลือ]  ยอดคลังใหม่กว่าข้อมูลพัสดุ จึงใส่ทีหลัง
-  const sap = new Map<string, [string, string, number | null]>();
-  items?.items?.forEach((r) => sap.set(norm(r[0]), [r[0], r[2], r[5]]));
-  stock?.items?.forEach((r) => sap.set(norm(r[0]), [r[0], r[2], r[3]]));
+  const [sap, factors, warehouse, system] = await Promise.all([loadSapItems(), loadFactors(), sapWarehouse(), getSettings()]);
   const byCategory = new Map(groups.map((g) => [norm(g.category), g]));
-  const warehouse = conn?.warehouse || DEFAULT_WAREHOUSE;
 
   /** 1 เอกสาร = รายการจ่ายของใบเบิกเดียว หมวดเดียว  พัสดุเดียวกันรวมเป็นบรรทัดเดียว */
   return (txns: Txn[]) => {
@@ -90,24 +80,21 @@ async function loadBuilder(groups: Group[]) {
       const t = ts[0];
       const quantity = ts.reduce((s, x) => s + x.quantity, 0);
       const found = sap.get(norm(t.item_code));
-      const factor = found ? factorOf(factors, t.item_code, found[1], t.unit) : null;
+      const factor = found ? factorOf(factors, t.item_code, found.unit, t.unit) : null;
       const sapQuantity = factor ? round4(quantity / factor) : null;
       const problem: Problem | null = !found ? "noItem" : !factor ? "unit"
         : Math.abs(sapQuantity! * factor - quantity) > 1e-6 ? "fraction"
         : !group?.account || !group.issueType ? "group"
         : !/^[A-Za-z0-9]{5}$/.test(dept) ? "dept" : null;
       return {
-        code: found?.[0] ?? t.item_code, name: t.item_name, category, unit: t.unit, quantity, value: quantity * Number(t.unit_price),
-        sapUnit: found?.[1] ?? null, sapQuantity, sapOnHand: found?.[2] ?? null, problem,
+        code: found?.code ?? t.item_code, name: t.item_name, category, unit: t.unit, quantity, value: quantity * Number(t.unit_price),
+        sapUnit: found?.unit ?? null, sapQuantity, sapOnHand: found?.onHand ?? null, problem,
       };
     }).sort((a, b) => a.code.localeCompare(b.code));
     const docDate = bkkDate(txns.reduce((d, t) => (t.issued_at > d ? t.issued_at : d), txns[0].issued_at));
-    const [y, m] = docDate.split("-").map(Number);
-    // ชื่อ Series ใน SAP ลงท้ายด้วยปีงบประมาณ 2 หลัก + เดือน เช่น GI2711 = พ.ย. 2026
-    const fiscalYear = system.fiscalYearStartMonth > 1 && m >= system.fiscalYearStartMonth ? y + 1 : y;
     const payload = {
       warehouse, issueType: group?.issueType ?? "", account: group?.account ?? "",
-      businessType: dept.slice(0, 2), department: dept, seriesTag: `${String(fiscalYear).slice(-2)}${String(m).padStart(2, "0")}`,
+      businessType: dept.slice(0, 2), department: dept, seriesTag: seriesTag(docDate, system.fiscalYearStartMonth),
       note: `${category} | ${department}`,
       lines: lines.map((l) => ({ itemCode: l.code, quantity: l.sapQuantity })),
     };
@@ -337,8 +324,7 @@ sapIssuesRouter.post("/claim", async (req, res) => {
   const { data, error } = await db.rpc("sap_issue_claim", { p_company: settings.company, p_retry_minutes: RETRY_MINUTES });
   check(error);
   const d = (data as any[])?.[0];
-  // marker อยู่ต้นช่อง Remarks ใน SAP  Demo ใช้คำต่างกัน เพราะเลขใบเบิกซ้ำกับ Production ได้
-  res.json({ doc: d ? { ...d.payload, id: d.id, requisitionId: d.requisition_id, docDate: d.doc_date, marker: `${req.env === "demo" ? "E-MET-DEMO" : "E-MET"} ${d.ref}` } : null });
+  res.json({ doc: d ? { ...d.payload, id: d.id, requisitionId: d.requisition_id, docDate: d.doc_date, marker: markerOf(req.env, d.ref) } : null });
 });
 
 // POST /result — ผลของ 1 เอกสาร  ok=false ใช้เฉพาะเมื่อแน่ใจว่าไม่มีเอกสารเกิดขึ้นใน SAP

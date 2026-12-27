@@ -3,6 +3,7 @@ import { Users, Pencil, Trash2, Plus, Building2, Shield, UserCheck, UserX, Check
 import { adminApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, Badge, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 const ROLES = ["Admin", "Manager", "Staff", "User"];
@@ -53,7 +54,7 @@ export default function Admin({ user }: { user: User }) {
     const msg = status === "inactive"
       ? `ปิดการใช้งานผู้ใช้ "${u.name}" (${u.username})?\nผู้ใช้นี้จะเข้าสู่ระบบไม่ได้จนกว่าจะเปิดใช้งานอีกครั้ง`
       : u.status === "pending" ? `อนุมัติให้ "${u.name}" (${u.username}) เข้าใช้งานระบบ?` : `เปิดใช้งานผู้ใช้ "${u.name}" (${u.username}) อีกครั้ง?`;
-    if (!confirm(msg)) return;
+    if (!(await confirmDialog(msg, status === "inactive" ? { ok: "ปิดการใช้งาน", danger: true } : { ok: u.status === "pending" ? "อนุมัติ" : "เปิดใช้งาน" }))) return;
     try {
       await adminApi.updateUser(u.username, user, { status });
       toast.push({ type: "success", msg: status === "inactive" ? "ปิดการใช้งานแล้ว" : u.status === "pending" ? "อนุมัติผู้ใช้แล้ว" : "เปิดใช้งานแล้ว" });
@@ -71,7 +72,7 @@ export default function Admin({ user }: { user: User }) {
     } catch (e: any) { toast.push({ type: "error", msg: e.message }); }
   };
   const removeUser = async (u: any) => {
-    if (!confirm(u.status === "pending" ? `ไม่อนุมัติและลบคำขอสมัครของ "${u.name}" (${u.username})?` : `ยืนยันการลบผู้ใช้ "${u.name}" (${u.username})?`)) return;
+    if (!(await confirmDialog(u.status === "pending" ? `ไม่อนุมัติและลบคำขอสมัครของ "${u.name}" (${u.username})?` : `ยืนยันการลบผู้ใช้ "${u.name}" (${u.username})?`, { ok: "ลบ", danger: true }))) return;
     try { await adminApi.deleteUser(u.username, user); toast.push({ type: "success", msg: "ลบผู้ใช้แล้ว" }); load(); refreshBadges(); }
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }
   };
@@ -81,7 +82,7 @@ export default function Admin({ user }: { user: User }) {
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }
   };
   const removeDept = async (d: any) => {
-    if (!confirm(`ลบแผนก "${d.name}"?`)) return;
+    if (!(await confirmDialog(`ลบแผนก "${d.name}"?`, { ok: "ลบ", danger: true }))) return;
     try { await adminApi.removeDepartment(user, d.id); toast.push({ type: "success", msg: "ลบแผนกแล้ว" }); load(); }
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }
   };

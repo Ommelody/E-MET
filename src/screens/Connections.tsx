@@ -6,6 +6,7 @@ import { connectionsApi, type DbEnv } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
 import SapSettings from "./SapSettings";
+import { confirmDialog } from "../lib/dialog";
 
 interface SecretView { set: boolean; hint: string }
 type ExtType = "webhook" | "line" | "api";
@@ -499,7 +500,7 @@ export default function Connections({ user, initialTab }: { user: User; initialT
                 onClick={async () => {
                   const names = Object.entries(push).filter(([, v]) => v.trim()).map(([k]) => k);
                   if (!names.length && !redeploy) return toast.push({ type: "error", msg: "ยังไม่ได้กรอกค่าที่จะเปลี่ยน" });
-                  if (!window.confirm(`ส่งค่า ${names.join(", ") || "(ไม่มี)"} ไป Cloudflare${redeploy ? " แล้ว deploy ใหม่" : ""}?`)) return;
+                  if (!(await confirmDialog(`ส่งค่า ${names.join(", ") || "(ไม่มี)"} ไป Cloudflare${redeploy ? " แล้ว deploy ใหม่" : ""}?`, { ok: "ส่งค่า" }))) return;
                   setApplying(true);
                   try {
                     const r = await connectionsApi.applyCloudflare({

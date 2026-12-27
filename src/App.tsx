@@ -32,6 +32,7 @@ import Chat, { type ChatTarget } from "./screens/Chat";
 import { authApi, chatApi, badgesApi, setDbEnv, type MenuBadges, type DbEnv } from "./lib/api";
 import { ToastProvider, AppLogo, Modal, Button, inputClass } from "./ui";
 import { THEMES, FONTS, useTheme } from "./theme";
+import { alertDialog } from "./lib/dialog";
 import type { User } from "./types";
 
 const STORAGE_KEY = "thamc_user";
@@ -138,7 +139,7 @@ export default function App() {
       if (!userRef.current) return;
       userRef.current = null;
       setAndStore(null);
-      window.alert((e as CustomEvent).detail || "กรุณาเข้าสู่ระบบใหม่");
+      alertDialog((e as CustomEvent).detail || "กรุณาเข้าสู่ระบบใหม่");
     };
     window.addEventListener("emet:unauthorized", onUnauthorized);
     return () => window.removeEventListener("emet:unauthorized", onUnauthorized);
@@ -231,7 +232,7 @@ export default function App() {
         if (r.accountDisabled) {
           authApi.logout().catch(() => {});
           setAndStore(null);
-          window.alert("บัญชีของคุณถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
+          alertDialog("บัญชีของคุณถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
           return;
         }
         if (wantStock) lowStockAt.current = Date.now();

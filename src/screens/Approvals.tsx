@@ -3,6 +3,7 @@ import { CheckCircle2, XCircle, PackageCheck, Inbox, ChevronDown, ChevronRight, 
 import { requisitionApi } from "../lib/api";
 import { fmtNumber, fmtDate } from "../lib/format";
 import { Button, Card, inputClass, Spinner, EmptyState, PageHeader, Badge, useToast, usePaging, Pager } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 
 type Level = "manager" | "stock" | "backorder";
 import type { User } from "../types";
@@ -113,7 +114,7 @@ export default function Approvals({ user, onChat }: { user: User; onChat?: (reqI
 
   // ปิดใบค้างจ่ายโดยไม่จ่ายเพิ่ม (หัวหน้างาน/ผู้ดูแล) — เช่น ของเลิกผลิต หรือหน่วยงานไม่ต้องการแล้ว
   const forceComplete = async (r: any) => {
-    if (!confirm(`ปิดใบเบิก #${r.id} โดยไม่จ่ายรายการที่ค้างอยู่?\nรายการค้างจ่ายของใบนี้จะถูกยกเลิก และสถานะเป็น "เสร็จสิ้น"`)) return;
+    if (!(await confirmDialog(`ปิดใบเบิก #${r.id} โดยไม่จ่ายรายการที่ค้างอยู่?\nรายการค้างจ่ายของใบนี้จะถูกยกเลิก และสถานะเป็น "เสร็จสิ้น"`, { ok: "ปิดใบเบิก", danger: true }))) return;
     try {
       const res = await requisitionApi.complete(r.id, user);
       if (res.success) { toast.push({ type: "success", msg: `ปิดใบเบิก #${r.id} แล้ว` }); load(); window.dispatchEvent(new Event("emet:badges-refresh")); }

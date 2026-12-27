@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Info, PackageCheck, Plug, RefreshCw, Rotat
 import { sapReceiptsApi, type SapReceiptLine, type SapReceipts as SapReceiptsData, type SapReceiptSettings } from "../lib/api";
 import { fmtDate, fmtDateTime, fmtNumber, todayISO } from "../lib/format";
 import { Badge, Button, Card, EmptyState, Field, inputClass, Modal, Spinner, useToast, usePaging, Pager } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 type View = "ready" | "check" | "revised" | "history";
@@ -84,15 +85,15 @@ export default function SapReceipts({ user }: { user: User }) {
     setForm(null);
     toast.push({ type: "success", msg: "บันทึกแล้ว มีผลในรอบดึงถัดไป" });
   });
-  const toggleAuto = () => {
+  const toggleAuto = async () => {
     if (!settings) return;
-    if (!settings.auto && !window.confirm(
-      `เปิดรับอัตโนมัติ?\n\nใบรับที่รหัสและหน่วยตรงกันจะบวกเข้าสต๊อกเองในรอบดึงถัดไป โดยไม่รอเจ้าหน้าที่ตรวจ${groups.ready.length ? `\nรวมถึง ${groups.ready.length} รายการที่รอรับอยู่ตอนนี้` : ""}\n\nรายการที่ต้องตรวจ และใบที่ยกเลิกหรือคืนใน SAP ยังต้องกดยืนยันเอง`)) return;
+    if (!settings.auto && !(await confirmDialog(
+      `เปิดรับอัตโนมัติ?\n\nใบรับที่รหัสและหน่วยตรงกันจะบวกเข้าสต๊อกเองในรอบดึงถัดไป โดยไม่รอเจ้าหน้าที่ตรวจ${groups.ready.length ? `\nรวมถึง ${groups.ready.length} รายการที่รอรับอยู่ตอนนี้` : ""}\n\nรายการที่ต้องตรวจ และใบที่ยกเลิกหรือคืนใน SAP ยังต้องกดยืนยันเอง`, { ok: "เปิดใช้" }))) return;
     saveSettings({ ...settings, auto: !settings.auto });
   };
-  const confirmChosen = () => {
+  const confirmChosen = async () => {
     const what = view === "ready" ? "รับเข้าสต๊อก" : "ปรับยอดตาม SAP";
-    if (!window.confirm(`${what} ${chosen.length} รายการ?`)) return;
+    if (!(await confirmDialog(`${what} ${chosen.length} รายการ?`, { ok: what }))) return;
     run(async () => {
       const r = await sapReceiptsApi.confirm(chosen.map((l) => ({ id: l.id, net: l.net, change: l.change! })));
       if (r.received) toast.push({ type: "success", msg: `${what}แล้ว ${r.received} รายการ` });

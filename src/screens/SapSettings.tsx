@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Copy, Info, KeyRound, Loader2, PlugZap, Sa
 import { sapStockApi, type SapConnection, type SapSettings as SapSettingsValue } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 import { Button, Card, Field, inputClass, Spinner, useToast } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 const EMPTY: SapSettingsValue = { dbServer: "", sldServer: "", company: "", user: "", warehouse: "17OSS", sqlVersion: "auto", intervalMinutes: 30 };
@@ -76,12 +77,12 @@ export default function SapSettings({ user }: { user: User }) {
     toast.push({ type: "success", msg: "บันทึกแล้ว โปรแกรมตัวกลางจะใช้ค่านี้ในรอบถัดไป" });
   });
   const requestTest = () => run(async () => { await sapStockApi.requestTest(); await load(); });
-  const createToken = () => {
-    if (data?.connector && !window.confirm("สร้างรหัสใหม่แล้วรหัสเดิมจะใช้ไม่ได้ทันที ต้องการทำต่อหรือไม่")) return;
+  const createToken = async () => {
+    if (data?.connector && !(await confirmDialog("สร้างรหัสเชื่อมต่อใหม่?\nรหัสเดิมจะใช้ไม่ได้ทันที", { ok: "สร้างรหัสใหม่", danger: true }))) return;
     run(async () => { setToken((await sapStockApi.createToken()).token); await load(); });
   };
-  const revokeToken = () => {
-    if (!window.confirm("ยกเลิกรหัสเชื่อมต่อแล้ว โปรแกรมตัวกลางจะส่งยอดเข้ามาไม่ได้อีก ต้องการทำต่อหรือไม่")) return;
+  const revokeToken = async () => {
+    if (!(await confirmDialog("ยกเลิกรหัสเชื่อมต่อ?\nโปรแกรมตัวกลางจะส่งยอดเข้ามาไม่ได้อีก", { ok: "ยกเลิกรหัส", cancel: "ไม่ยกเลิก", danger: true }))) return;
     run(async () => { await sapStockApi.revokeToken(); setToken(""); await load(); toast.push({ type: "success", msg: "ยกเลิกรหัสเชื่อมต่อแล้ว" }); });
   };
   const copyToken = () => navigator.clipboard.writeText(token)

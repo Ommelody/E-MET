@@ -1,9 +1,13 @@
 import { Router } from "../lib/router";
 import { db } from "../supabase";
 import { isActiveItem } from "../lib/transactions";
+import { allRows } from "../lib/sapConnector";
 
 // เฉพาะเจ้าหน้าที่ (Admin / Manager / Staff)
 export const purchasingRouter = Router().allow("Admin", "Manager", "Staff");
+
+/** ย้อนหลังที่ค้นวันรับของล่าสุด (เท่ากับ RECENT_DOC_DAYS ใน src/screens/Purchasing.tsx) */
+const RECEIPT_DAYS = 90;
 
 /**
  * รายงานจุดสั่งซื้ออัตโนมัติ (Reorder Point)
@@ -61,6 +65,12 @@ purchasingRouter.get("/reorder", async (req, res) => {
       }
     }
 
+    // 3) วันที่รับของเข้าล่าสุด — หน้าเว็บใช้ดูว่าของตามใบเสนอซื้อมาแล้วหรือยัง
+    const receivedAt: Record<string, string> = {};
+    (await allRows((from, to) => db.from("transaction_logs").select("item_id,timestamp").eq("type", "Goods Receipt")
+      .gte("timestamp", new Date(Date.now() - RECEIPT_DAYS * 86400000).toISOString())
+      .order("timestamp").order("transaction_id").range(from, to))).forEach((l) => { receivedAt[l.item_id] = l.timestamp; });
+
     const rows = inv.map((i: any) => {
       const adu = i.avg_daily_usage != null ? Number(i.avg_daily_usage) : (usage[i.id] || 0) / lookbackDays;
       const lead = i.lead_time_days != null ? i.lead_time_days : defLead;
@@ -77,7 +87,7 @@ purchasingRouter.get("/reorder", async (req, res) => {
         unitPrice: i.unit_price || 0,
         avgDailyUsage: Math.round(adu * 100) / 100, leadTimeDays: lead, safetyStock: safety,
         reorderPoint: rop, orderUpTo, needToOrder, suggestedQty,
-        estimatedCost: suggestedQty * (i.unit_price || 0),
+        estimatedCost: suggestedQty * (i.unit_price || 0), lastReceivedAt: receivedAt[i.id] ?? null,
       };
     });
 

@@ -1,7 +1,9 @@
 """โปรแกรมตัวกลางระหว่าง SAP Business One (DI API) กับ THAMC e-Material
 
 อ่านยอดคงเหลือ ข้อมูลพัสดุ และใบรับสินค้าจาก SAP ส่งเข้า E-MET
-และสร้าง Goods Issue ใน SAP จากใบเบิกที่กดส่งใน E-MET  เฉพาะเครื่องที่รัน setup-posting แล้ว
+และสร้างเอกสารใน SAP จากสิ่งที่กดส่งใน E-MET  เฉพาะเครื่องที่รัน setup-posting แล้ว
+  - ใบเบิก -> Goods Issue
+  - ร่างใบเสนอความต้องการซื้อ -> Purchase Request
 ถ้าไม่ได้รัน setup-posting โปรแกรมอ่าน SAP อย่างเดียว ไม่ว่า E-MET จะตั้งค่าไว้อย่างไร
 
 ต้องรันบน Windows ที่ลง SAP DI API และ Python รุ่น bit เดียวกัน (64-bit)  ดูวิธีติดตั้งใน README.md
@@ -12,9 +14,9 @@
   python emet_sap_connector.py schedule   ตั้งให้ Windows ดึงยอดเองตามรอบ
   python emet_sap_connector.py auto       ดึงยอดถ้าถึงรอบ และทดสอบถ้ามีคนกดปุ่มใน E-MET (Windows เรียกให้เอง)
 
-  python emet_sap_connector.py setup-posting   เปิดให้เครื่องนี้สร้าง Goods Issue ในบริษัท SAP ที่ระบุ
+  python emet_sap_connector.py setup-posting   เปิดให้เครื่องนี้สร้างเอกสารในบริษัท SAP ที่ระบุ
   python emet_sap_connector.py test-posting    ตรวจบัญชีที่ใช้ส่งและค่าที่ตั้งใน E-MET ไม่สร้างเอกสาร
-  python emet_sap_connector.py stop-posting    ปิดการสร้าง Goods Issue จากเครื่องนี้
+  python emet_sap_connector.py stop-posting    ปิดการสร้างเอกสารจากเครื่องนี้
 
 ค่าการเชื่อมต่อ SAP ใช้จาก E-MET (การเชื่อมต่อระบบ > DI API SAP) ถ้ายังไม่ได้บันทึกที่นั่นจะใช้จาก config.ini
 """
@@ -35,20 +37,23 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "config.ini"
-POSTING_FILE = HERE / "posting.dat"  # บริษัทและบัญชีที่ใช้สร้าง Goods Issue เข้ารหัสแบบเดียวกัน  ไม่มีไฟล์นี้ = อ่านอย่างเดียว
+POSTING_FILE = HERE / "posting.dat"  # บริษัทและบัญชีที่ใช้สร้างเอกสารใน SAP เข้ารหัสแบบเดียวกัน  ไม่มีไฟล์นี้ = อ่านอย่างเดียว
 SECRETS_FILE = HERE / "secrets.dat"  # เข้ารหัสด้วย Windows DPAPI เปิดได้เฉพาะบัญชี Windows ที่รัน setup
 STATE_FILE = HERE / "state.json"  # จำรุ่น SQL Server ที่ต่อสำเร็จ และเวลาที่ดึงยอดครั้งล่าสุด
 REJECTED_FILE = HERE / "login_rejected.txt"  # ค่าที่ SAP ปฏิเสธการเข้าสู่ระบบ  sync จะไม่ลองค่านี้ซ้ำ
-POSTING_REJECTED_FILE = HERE / "posting_rejected.txt"  # เหมือนกัน แต่ของบัญชีที่ใช้สร้าง Goods Issue
+POSTING_REJECTED_FILE = HERE / "posting_rejected.txt"  # เหมือนกัน แต่ของบัญชีที่ใช้สร้างเอกสาร
 LOG_FILE = HERE / "connector.log"
 TASK_NAME = "EMET SAP Stock Sync"
-VERSION = "1.5"
+VERSION = "1.6"
 TICK_MINUTES = 1  # Windows เรียก auto ทุกกี่นาที  รอบดึงยอดจริงตั้งใน E-MET
 
 # SAPbobsCOM.BoDataServerTypes
 DB_TYPES = {2019: 15, 2017: 11, 2016: 10, 2014: 8, 2012: 7}
 BO_RECORDSET = 300  # SAPbobsCOM.BoObjectTypes.BoRecordset
 BO_GOODS_ISSUE = 60  # SAPbobsCOM.BoObjectTypes.oInventoryGenExit
+BO_PURCHASE_REQUEST = 1470000113  # SAPbobsCOM.BoObjectTypes.oPurchaseRequest
+BO_DRAFT = "112"  # GetNewObjectType เมื่อเอกสารเข้าขั้นตอนอนุมัติของ SAP แทนที่จะถูกสร้าง
+REQUESTER_IS_USER = 12  # Documents.ReqType: 12 = ผู้ใช้ SAP, 171 = พนักงาน
 BO_YES = 1  # SAPbobsCOM.BoYesNoEnum.tYES
 COMMIT, ROLLBACK = 0, 1  # SAPbobsCOM.BoWfTransOpt
 POSTING_SECONDS = 8 * 60  # หยุดรับใบใหม่เมื่อครบเวลานี้  ที่เหลือทำต่อในรอบถัดไป
@@ -116,6 +121,8 @@ def apply_emet_settings(cfg, token, command):
         current["item_groups"] = (reply.get("items") or {}).get("groups")
         # ใบเบิกที่รอสร้าง Goods Issue {company, waiting}  ไม่มี = ยังไม่ได้เปิดใช้ใน E-MET
         current["issues"] = reply.get("issues")
+        # ร่างใบเสนอความต้องการซื้อที่รอสร้าง Purchase Request {company, waiting}
+        current["purchases"] = reply.get("purchases")
     except ConnectorError as e:
         if e.http_status != 404:  # 404 = E-MET รุ่นที่ยังไม่มีแท็บตั้งค่า
             raise
@@ -344,7 +351,7 @@ def read_receipts(company, warehouse, since):
     return lines
 
 
-# ── สร้าง Goods Issue ─────────────────────────────────────────
+# ── สร้างเอกสารใน SAP ─────────────────────────────────────────
 def fetch(company, sql, columns):
     rs = company.GetBusinessObject(BO_RECORDSET)
     rs.DoQuery(sql)
@@ -396,16 +403,33 @@ def find_issue_type(company, name):
     return found[0][:2]
 
 
-def find_series(company, doc):
-    """Series ของเดือนนั้น เช่น GI2711 (ปีงบประมาณ 27 เดือน 11)"""
+def month_series(company, doc, object_code):
+    """Series ที่ใช้ได้ของเดือนนั้น เช่น GI2711 (ปีงบประมาณ 27 เดือน 11)  คืน (ทุกชื่อของเดือน, ชื่อที่ตรงคำขึ้นต้น, ชื่อ -> เลข)"""
     prefix, tag = doc["seriesPrefix"].upper(), doc["seriesTag"]
     names = {str(name).strip(): int(series) for series, name in
-             fetch(company, "SELECT Series, SeriesName FROM NNM1 WHERE ObjectCode = '60' AND Locked = 'N'", 2)}
-    month = [n for n in names if tag in n]
-    matched = [n for n in month if not prefix or n.upper().startswith(prefix + tag)]
+             fetch(company, f"SELECT Series, SeriesName FROM NNM1 WHERE ObjectCode = '{object_code}' AND Locked = 'N'", 2)}
+    month = sorted(n for n in names if tag in n)
+    return month, [n for n in month if not prefix or n.upper().startswith(prefix + tag)], names
+
+
+def find_series(company, doc):
+    month, matched, names = month_series(company, doc, BO_GOODS_ISSUE)
     if len(matched) != 1:
-        raise NotPosted(f"เลือก Series ของ Goods Issue ไม่ได้ ({prefix or 'ไม่ได้ระบุคำขึ้นต้น'}, {tag})  "
-                        f"Series ของเดือนนี้ใน SAP: {', '.join(sorted(month)) or 'ไม่มี'}  ตั้งคำขึ้นต้นในตั้งค่าส่งใบเบิกของ E-MET")
+        raise NotPosted(f"เลือก Series ของ Goods Issue ไม่ได้ ({doc['seriesPrefix'] or 'ไม่ได้ระบุคำขึ้นต้น'}, {doc['seriesTag']})  "
+                        f"Series ของเดือนนี้ใน SAP: {', '.join(month) or 'ไม่มี'}  ตั้งคำขึ้นต้นในตั้งค่าส่งใบเบิกของ E-MET")
+    return names[matched[0]]
+
+
+def find_purchase_series(company, doc):
+    """Series ของ Purchase Request  None = ใช้ค่าตั้งต้นของ SAP (ไม่ได้ระบุคำขึ้นต้น และ SAP ไม่ได้แยก Series ตามเดือน)"""
+    month, matched, names = month_series(company, doc, BO_PURCHASE_REQUEST)
+    if doc["seriesPrefix"] and not matched:
+        matched = [n for n in names if n.upper() == doc["seriesPrefix"].upper()]  # ระบุชื่อ Series เต็ม
+    if not matched and not doc["seriesPrefix"]:
+        return None
+    if len(matched) != 1:
+        raise NotPosted(f"เลือก Series ของ Purchase Request ไม่ได้ ({doc['seriesPrefix'] or 'ไม่ได้ระบุคำขึ้นต้น'}, {doc['seriesTag']})  "
+                        f"Series ใน SAP: {', '.join(month or sorted(names)) or 'ไม่มี'}  ตั้งคำขึ้นต้นในตั้งค่าส่ง PR ของ E-MET")
     return names[matched[0]]
 
 
@@ -437,12 +461,17 @@ def resolve(company, doc):
     }
 
 
-def create_issue(company, doc):
-    """สร้าง Goods Issue 1 ใบ คืน (DocEntry, DocNum)
+def fill_line(line, wanted, warehouse, dims):
+    line.ItemCode = wanted["itemCode"]
+    line.WarehouseCode = warehouse
+    line.UseBaseUnits = BO_YES  # จำนวนเป็นหน่วยนับคลัง
+    line.Quantity = wanted["quantity"]
+    for code, dim in dims.items():
+        setattr(line, "CostingCode" + (str(dim) if dim > 1 else ""), code)
 
-    ตรวจจำนวนที่ SAP ตัดจริงก่อนยืนยัน ถ้าไม่ตรงกับ E-MET จะย้อนกลับทั้งใบ
-    NotPosted = ไม่มีเอกสารเกิดขึ้นแน่นอน  ข้อผิดพลาดอื่น = ไม่แน่ใจ ต้องค้นใน SAP ก่อนลองใหม่
-    """
+
+def create_issue(company, doc):
+    """สร้าง Goods Issue 1 ใบ คืน (DocEntry, DocNum)"""
     values = resolve(company, doc)
     try:
         issue = company.GetBusinessObject(BO_GOODS_ISSUE)
@@ -454,32 +483,76 @@ def create_issue(company, doc):
         for i, line in enumerate(doc["lines"]):
             if i:
                 issue.Lines.Add()
-            issue.Lines.ItemCode = line["itemCode"]
-            issue.Lines.WarehouseCode = doc["warehouse"]
-            issue.Lines.UseBaseUnits = BO_YES  # จำนวนเป็นหน่วยนับคลัง
-            issue.Lines.Quantity = line["quantity"]
+            fill_line(issue.Lines, line, doc["warehouse"], values["dims"])
             issue.Lines.AccountCode = doc["account"]
-            for code, dim in values["dims"].items():
-                setattr(issue.Lines, "CostingCode" + (str(dim) if dim > 1 else ""), code)
         company.StartTransaction()
     except Exception as e:
         raise NotPosted(f"เตรียมเอกสารไม่สำเร็จ: {e}") from e
+    return add_and_check(company, issue, doc, "OIGE", "IGE1")
+
+
+def find_posted_request(company, doc):
+    """คืน (DocEntry, DocNum) ถ้าใบนี้เคยถูกสร้างใน SAP แล้ว  ค้นจากส่วนต้นของ Remarks = marker ซึ่งมีเลขที่ใบของ E-MET"""
+    start = doc["marker"] + " |"
+    rows = fetch(company, f"SELECT DocEntry, DocNum FROM OPRQ WHERE LEFT(Comments, {len(start)}) = {sql_text(start)} ORDER BY DocEntry", 2)
+    return (int(rows[0][0]), int(rows[0][1])) if rows else None
+
+
+def create_request(company, doc):
+    """สร้าง Purchase Request 1 ใบ คืน (DocEntry, DocNum)"""
+    requester = doc["requester"] or company.UserName
+    if not fetch(company, f"SELECT USER_CODE FROM OUSR WHERE USER_CODE = {sql_text(requester)}", 1):
+        raise NotPosted(f"ไม่พบผู้ใช้ {requester} ใน SAP  ตรวจผู้ขอในตั้งค่าส่ง PR ของ E-MET")
+    series = find_purchase_series(company, doc)
+    dims = find_dimensions(company, [doc["businessType"], doc["department"]]) if doc["department"] else {}
     try:
-        if issue.Add() != 0:
+        request = company.GetBusinessObject(BO_PURCHASE_REQUEST)
+        if series is not None:
+            request.Series = series
+        request.ReqType = REQUESTER_IS_USER
+        request.Requester = requester
+        request.DocDate = request.TaxDate = datetime.strptime(doc["docDate"], "%Y-%m-%d")
+        required = datetime.strptime(doc["requiredDate"], "%Y-%m-%d")
+        request.RequriedDate = request.DocDueDate = required  # DI API สะกดชื่อนี้ว่า RequriedDate จริง ๆ
+        request.Comments = f"{doc['marker']} | {doc['note']}"[:254]
+        for i, line in enumerate(doc["lines"]):
+            if i:
+                request.Lines.Add()
+            fill_line(request.Lines, line, doc["warehouse"], dims)
+            request.Lines.RequiredDate = required
+            if line["price"]:
+                request.Lines.UnitPrice = line["price"]
+        company.StartTransaction()
+    except Exception as e:
+        raise NotPosted(f"เตรียมเอกสารไม่สำเร็จ: {e}") from e
+    return add_and_check(company, request, doc, "OPRQ", "PRQ1")
+
+
+def add_and_check(company, document, doc, table, lines_table):
+    """บันทึกเอกสารในธุรกรรมที่เปิดไว้แล้ว คืน (DocEntry, DocNum)
+
+    ตรวจจำนวนที่ SAP ลงจริงก่อนยืนยัน ถ้าไม่ตรงกับ E-MET จะย้อนกลับทั้งใบ
+    NotPosted = ไม่มีเอกสารเกิดขึ้นแน่นอน  ข้อผิดพลาดอื่น = ไม่แน่ใจ ต้องค้นใน SAP ก่อนลองใหม่
+    """
+    try:
+        if document.Add() != 0:
             raise NotPosted(f"SAP ไม่รับเอกสาร: {company.GetLastErrorCode()} {company.GetLastErrorDescription()}")
+        if str(company.GetNewObjectType()).strip() == BO_DRAFT:
+            raise NotPosted("บริษัทนี้ตั้งขั้นตอนอนุมัติ (Approval Procedure) ให้เอกสารของผู้ใช้ที่ใช้ส่ง SAP จึงเก็บเป็นฉบับร่างแทนการสร้างเอกสารจริง  "
+                            "ยังไม่ได้บันทึกอะไร  ให้ผู้ดูแล SAP ยกเว้นผู้ใช้นี้ หรือใช้ผู้ใช้อื่นที่ไม่ต้องอนุมัติ")
         entry = int(company.GetNewObjectKey())
         wanted = {}
         for line in doc["lines"]:
             key = line["itemCode"].upper()
             wanted[key] = wanted.get(key, 0) + line["quantity"]
         actual = {str(code).strip().upper(): float(qty) for code, qty in fetch(
-            company, "SELECT ItemCode, SUM(InvQty) FROM IGE1 "
+            company, f"SELECT ItemCode, SUM(InvQty) FROM {lines_table} "
                      f"WHERE DocEntry = {entry} AND WhsCode = {sql_text(doc['warehouse'])} GROUP BY ItemCode", 2)}
         wrong = [c for c in {*wanted, *actual} if abs(wanted.get(c, 0) - actual.get(c, 0)) > 0.0001]
         if wrong:
-            raise NotPosted("จำนวนที่ SAP จะตัดไม่ตรงกับ E-MET จึงไม่ได้บันทึก: " + ", ".join(
+            raise NotPosted("จำนวนที่ SAP จะลงไม่ตรงกับ E-MET จึงไม่ได้บันทึก: " + ", ".join(
                 f"{c} E-MET {wanted.get(c, 0):g} SAP {actual.get(c, 0):g}" for c in sorted(wrong)))
-        num = int(fetch(company, f"SELECT DocNum FROM OIGE WHERE DocEntry = {entry}", 1)[0][0])
+        num = int(fetch(company, f"SELECT DocNum FROM {table} WHERE DocEntry = {entry}", 1)[0][0])
     except NotPosted:
         if company.InTransaction:  # Add ที่ไม่ผ่าน SAP ย้อนกลับให้เองแล้ว
             company.EndTransaction(ROLLBACK)
@@ -490,6 +563,15 @@ def create_issue(company, doc):
         raise
     company.EndTransaction(COMMIT)
     return entry, num
+
+
+# งานที่สร้างเอกสารใน SAP  key = ชื่อในค่าที่ E-MET ส่งมาให้ทุกนาที
+JOBS = (
+    {"key": "issues", "api": "/api/sap-issues", "name": "Goods Issue", "what": "ใบเบิก", "page": "Good Issue SAP > ตั้งค่า",
+     "find": find_posted, "create": create_issue},
+    {"key": "purchases", "api": "/api/sap-purchases", "name": "Purchase Request", "what": "ร่าง PR",
+     "page": "จุดสั่งซื้ออัตโนมัติ > ใบเสนอความต้องการซื้อ > ตั้งค่า SAP", "find": find_posted_request, "create": create_request},
+)
 
 
 # ── E-MET ─────────────────────────────────────────────────────
@@ -698,78 +780,77 @@ def send_receipts(cfg, token, company, lines):
 
 
 def posting_config(cfg):
-    """คืน (ค่าการเชื่อมต่อของบัญชีที่ใช้ส่งใบเบิก, รหัสผ่าน)"""
+    """คืน (ค่าการเชื่อมต่อของบัญชีที่ใช้สร้างเอกสาร, รหัสผ่าน)"""
     saved = read_encrypted(POSTING_FILE)
     if not saved:
-        raise ConnectorError("เครื่องนี้ยังไม่ได้เปิดให้สร้าง Goods Issue  ให้รัน setup-posting")
+        raise ConnectorError("เครื่องนี้ยังไม่ได้เปิดให้สร้างเอกสารใน SAP  ให้รัน setup-posting")
     cfg = {**cfg, "company": saved["company"], "user": saved["user"]}
     if target_of(cfg) != saved["target"]:
         raise ConnectorError("เซิร์ฟเวอร์ SAP ไม่ตรงกับที่ยืนยันไว้ตอน setup-posting  ถ้าตั้งใจเปลี่ยน ให้รัน setup-posting ใหม่")
     return cfg, saved["password"]
 
 
-def ensure_same_company(cfg):
-    issues = current.get("issues")
-    if not issues:
-        raise ConnectorError("ยังไม่ได้เปิดส่งใบเบิกใน E-MET (Good Issue SAP > ตั้งค่า)")
-    if issues["company"] != cfg["company"]:
-        raise ConnectorError(f"บริษัท SAP ไม่ตรงกัน  E-MET ตั้งไว้ {issues['company']} เครื่องนี้ตั้งไว้ {cfg['company']}  จึงไม่ส่งใบเบิก")
+def ensure_same_company(cfg, job):
+    wanted = current.get(job["key"])
+    if not wanted:
+        raise ConnectorError(f"ยังไม่ได้เปิดส่ง{job['what']}ใน E-MET ({job['page']})")
+    if wanted["company"] != cfg["company"]:
+        raise ConnectorError(f"บริษัท SAP ไม่ตรงกัน  E-MET ตั้งไว้ {wanted['company']} เครื่องนี้ตั้งไว้ {cfg['company']}  จึงไม่ส่ง{job['what']}")
 
 
-def post_issues(cfg, token):
-    """สร้าง Goods Issue ให้ใบเบิกที่รออยู่ทีละใบ  คืน (จำนวนที่สร้างแล้ว, จำนวนที่ SAP ไม่รับ)"""
+def post_documents(cfg, token, job):
+    """สร้างเอกสารให้งานที่รออยู่ทีละใบ  คืน (จำนวนที่สร้างแล้ว, จำนวนที่ SAP ไม่รับ)"""
     cfg, password = posting_config(cfg)
-    ensure_same_company(cfg)
+    ensure_same_company(cfg, job)
     ensure_not_rejected(cfg, POSTING_REJECTED_FILE)
     company, _ = connect_sap(cfg, password, POSTING_REJECTED_FILE)
-    api = "/api/sap-issues"
     posted = failed = 0
     try:
         deadline = time.monotonic() + POSTING_SECONDS
         while time.monotonic() < deadline:
             # ส่งชื่อฐานที่เข้าอยู่จริง ไม่ใช่ค่าที่ตั้งไว้
-            doc = call_emet(cfg, token, "POST", "/claim", {"company": company.CompanyDB}, api=api)["doc"]
+            doc = call_emet(cfg, token, "POST", "/claim", {"company": company.CompanyDB}, api=job["api"])["doc"]
             if not doc:
                 break
             try:
-                entry, num = find_posted(company, doc) or create_issue(company, doc)
+                entry, num = job["find"](company, doc) or job["create"](company, doc)
                 result = {"ok": True, "docEntry": entry, "docNum": num}
                 posted += 1
-                log.info("สร้าง Goods Issue %s จาก %s", num, doc["marker"])
+                log.info("สร้าง %s %s จาก %s", job["name"], num, doc["marker"])
             except NotPosted as e:
                 result = {"ok": False, "error": str(e)}
                 failed += 1
                 log.warning("ส่ง %s ไม่สำเร็จ: %s", doc["marker"], e)
-            # ข้อผิดพลาดอื่นไม่แจ้งผล  E-MET จะให้รับใบนี้ใหม่ภายหลัง แล้ว find_posted ตรวจว่าสร้างไปหรือยัง
-            call_emet(cfg, token, "POST", "/result", {"id": doc["id"], **result}, api=api)
+            # ข้อผิดพลาดอื่นไม่แจ้งผล  E-MET จะให้รับใบนี้ใหม่ภายหลัง แล้วค้นใน SAP ก่อนว่าสร้างไปหรือยัง
+            call_emet(cfg, token, "POST", "/result", {"id": doc["id"], **result}, api=job["api"])
     finally:
         company.Disconnect()
     return posted, failed
 
 
 def run_posting(cfg, token):
-    """ส่งใบเบิกถ้ามีรออยู่  มีปัญหาก็ไม่หยุดการดึงยอด แต่แจ้งให้เห็นในหน้า Good Issue SAP"""
-    issues = current.get("issues")
-    if not issues or not issues["waiting"]:
-        return
-    try:
-        posted, failed = post_issues(cfg, token)
-        log.info("ส่งใบเบิกเข้า SAP %d ใบ ไม่สำเร็จ %d ใบ", posted, failed)
-        error = ""
-    except Exception as e:
-        error = str(e)
-        log.exception("ส่งใบเบิกเข้า SAP ไม่ได้")
-    try:
-        call_emet(cfg, token, "POST", "/status", {"error": error}, api="/api/sap-issues")
-    except ConnectorError as e:
-        log.info("แจ้งสถานะการส่งใบเบิกกลับ E-MET ไม่ได้ (%s)", e)
+    """สร้างเอกสารที่รออยู่  งานหนึ่งมีปัญหาไม่หยุดอีกงานหรือการดึงยอด แต่แจ้งให้เห็นในหน้าของงานนั้น"""
+    for job in JOBS:
+        if not (current.get(job["key"]) or {}).get("waiting"):
+            continue
+        try:
+            posted, failed = post_documents(cfg, token, job)
+            log.info("ส่ง%sเข้า SAP %d ใบ ไม่สำเร็จ %d ใบ", job["what"], posted, failed)
+            error = ""
+        except Exception as e:
+            error = str(e)
+            log.exception("ส่ง%sเข้า SAP ไม่ได้", job["what"])
+        try:
+            call_emet(cfg, token, "POST", "/status", {"error": error}, api=job["api"])
+        except ConnectorError as e:
+            log.info("แจ้งสถานะการส่ง%sกลับ E-MET ไม่ได้ (%s)", job["what"], e)
 
 
 def cmd_setup_posting():
     cfg, _, _ = prepare("setup")
-    log.info("เครื่องนี้จะสร้าง Goods Issue และตัดสต๊อกจริงในบริษัทที่ระบุ  ทดลองกับบริษัททดสอบก่อนเสมอ")
+    log.info("เครื่องนี้จะสร้าง Goods Issue (ตัดสต๊อกจริง) และ Purchase Request ในบริษัทที่ระบุ ตามที่เปิดใช้ใน E-MET  ทดลองกับบริษัททดสอบก่อนเสมอ")
     company = input("Database Name ของบริษัทใน SAP: ").strip()
-    user = input("ผู้ใช้ SAP ที่มีสิทธิ์สร้าง Goods Issue: ").strip()
+    user = input("ผู้ใช้ SAP ที่มีสิทธิ์สร้าง Goods Issue / Purchase Request: ").strip()
     cfg = {**cfg, "company": company, "user": user}
     log.info("รหัสผ่านจะถูกส่งไปที่ %s ถ้าไม่ถูกต้องให้กด Ctrl+C", cfg["db_server"])
     password = getpass.getpass(f"รหัสผ่าน SAP ของ {user} ที่ {company} (ไม่แสดงบนจอ): ")
@@ -786,7 +867,7 @@ def cmd_stop_posting():
 
 
 def cmd_test_posting():
-    """ตรวจด้วยใบเบิกจริงไม่ได้โดยไม่สร้างเอกสาร จึงตรวจการเข้าสู่ระบบและแสดงค่าที่ SAP มี ให้เทียบกับที่ตั้งใน E-MET"""
+    """ตรวจด้วยใบจริงไม่ได้โดยไม่สร้างเอกสาร จึงตรวจการเข้าสู่ระบบและแสดงค่าที่ SAP มี ให้เทียบกับที่ตั้งใน E-MET"""
     cfg, _, _ = prepare("test")
     cfg, password = posting_config(cfg)
     company, _ = connect_sap(cfg, password, POSTING_REJECTED_FILE)
@@ -806,10 +887,22 @@ def cmd_test_posting():
         log.info("บัญชีที่เคยใช้กับคลัง %s:", cfg["warehouse"])
         for group, account, count in used:
             log.info("  %s  %s  %d บรรทัด", group, account, int(count))
+        series = fetch(company, f"SELECT TOP 12 SeriesName, Series FROM NNM1 WHERE ObjectCode = '{BO_PURCHASE_REQUEST}' AND Locked = 'N' ORDER BY Series DESC", 2)
+        log.info("Series ของ Purchase Request ล่าสุด: %s", ", ".join(str(r[0]) for r in series) or "ไม่มี")
+        recent = fetch(company, "SELECT TOP 5 DocNum, ReqType, Requester, ReqName FROM OPRQ ORDER BY DocEntry DESC", 4)
+        for num, kind, requester, name in recent:
+            log.info("  Purchase Request %s  ผู้ขอ %s %s  (ReqType %s)", num, requester, name, kind)
     finally:
         company.Disconnect()
-    ensure_same_company(cfg)
-    log.info("พร้อมส่ง  มีเอกสารรออยู่ %d ใบ  (ยังไม่ได้สร้างเอกสารใด)", current["issues"]["waiting"])
+    if not any(current.get(job["key"]) for job in JOBS):
+        raise ConnectorError("เข้า SAP ได้ แต่ใน E-MET ยังไม่ได้เปิดส่งเอกสารใดเลย")
+    for job in JOBS:
+        try:
+            ensure_same_company(cfg, job)
+            log.info("%s: พร้อมส่ง  มีรออยู่ %d ใบ", job["name"], current[job["key"]]["waiting"])
+        except ConnectorError as e:
+            log.warning("%s: %s", job["name"], e)
+    log.info("ยังไม่ได้สร้างเอกสารใด")
 
 
 def cmd_schedule():
