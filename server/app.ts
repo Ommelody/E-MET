@@ -10,6 +10,7 @@ import { documentsRouter } from "./modules/documents";
 import { announcementsRouter } from "./modules/announcements";
 import { movementRouter } from "./modules/movement";
 import { purchasingRouter } from "./modules/purchasing";
+import { purchaseRequestsRouter } from "./modules/purchaseRequests";
 import { auditRouter } from "./modules/audit";
 import { chatRouter } from "./modules/chat";
 import { stockCountRouter } from "./modules/stockCount";
@@ -72,6 +73,7 @@ export const app = new App()
   .use("/api/announcements", announcementsRouter)
   .use("/api/movement", movementRouter)
   .use("/api/purchasing", purchasingRouter)
+  .use("/api/purchase-requests", purchaseRequestsRouter)
   .use("/api/audit", auditRouter)
   .use("/api/stock-count", stockCountRouter)
   .use("/api/stock-adjust", stockAdjustRouter)

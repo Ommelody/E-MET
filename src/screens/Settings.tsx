@@ -4,10 +4,10 @@ import { settingsApi, manualApi, type ManualInfo } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
 import type { User } from "../types";
 
-type DocType = "REQ" | "GI1" | "GI2";
+type DocType = "REQ" | "GI1" | "GI2" | "PR";
 interface DocCfg {
   prefix: string; separator: string; yearType: "AD" | "BE"; yearDigits: 2 | 4;
-  yearBasis: "calendar" | "fiscal"; period: "year" | "month" | "none"; runDigits: number;
+  yearBasis: "calendar" | "fiscal"; period: "year" | "month" | "none"; runSeparator: string; runDigits: number;
 }
 interface SettingsValue {
   fiscalYearStartMonth: number;
@@ -15,11 +15,12 @@ interface SettingsValue {
   purchasing: { lookbackDays: number; leadTimeDays: number; safetyDays: number; reviewDays: number };
 }
 
-const DOC_TYPES: DocType[] = ["REQ", "GI1", "GI2"];
+const DOC_TYPES: DocType[] = ["REQ", "GI1", "GI2", "PR"];
 const DOC_HINT: Record<DocType, string> = {
   REQ: "ออกเลขเมื่อผู้ใช้สร้างใบเบิก",
   GI1: "ออกเลขเมื่อเจ้าหน้าที่พัสดุอนุมัติจ่าย",
   GI2: "ออกเลขเมื่อจ่ายของที่ค้างจ่าย",
+  PR: "ออกเลขเมื่อบันทึกใบในหน้าจุดสั่งซื้ออัตโนมัติ",
 };
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const SEPARATORS = [
@@ -42,12 +43,12 @@ function sampleNumber(c: DocCfg, fiscalStart: number, run = 1) {
   if (c.yearType === "BE") y += 543;
   const yStr = c.yearDigits === 4 ? String(y) : String(y).slice(-2);
   const datePart = c.period === "none" ? "" : c.period === "month" ? yStr + String(month).padStart(2, "0") : yStr;
-  return `${c.prefix}${c.separator}${datePart}${String(run).padStart(c.runDigits, "0")}`;
+  return `${c.prefix}${c.separator}${datePart}${datePart && c.runSeparator}${String(run).padStart(c.runDigits, "0")}`;
 }
 function patternText(c: DocCfg) {
   const y = (c.yearType === "BE" ? "ป" : "Y").repeat(c.yearDigits);
   const datePart = c.period === "none" ? "" : c.period === "month" ? y + "MM" : y;
-  return `${c.prefix}${c.separator}${datePart}${"N".repeat(c.runDigits)}`;
+  return `${c.prefix}${c.separator}${datePart}${datePart && c.runSeparator}${"N".repeat(c.runDigits)}`;
 }
 
 export default function SystemSettings({ user }: { user: User }) {
@@ -181,6 +182,11 @@ export default function SystemSettings({ user }: { user: User }) {
                       <select className={inputClass} value={c.yearDigits} onChange={(e) => setDoc(t, { yearDigits: parseInt(e.target.value) as 2 | 4 })}>
                         <option value={2}>2 หลัก</option>
                         <option value={4}>4 หลัก</option>
+                      </select>
+                    </Field>
+                    <Field label="ตัวคั่นก่อนเลขรัน">
+                      <select className={inputClass} value={c.runSeparator} onChange={(e) => setDoc(t, { runSeparator: e.target.value })}>
+                        {SEPARATORS.map((s) => <option key={s.label} value={s.v}>{s.label}</option>)}
                       </select>
                     </Field>
                   </>}
