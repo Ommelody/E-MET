@@ -261,6 +261,11 @@ export interface PurchaseRequest extends PurchaseRequestHead {
   id: string; subtotal: number; vat: number; total: number;
   items: { itemId: string; code: string; name: string; unit: string; monthlyUsage: number; quantity: number; unitPrice: number; amount: number }[];
   status: "active" | "cancelled"; cancelReason: string; createdBy: string; createdByName: string; createdAt: string; updatedAt: string;
+  /** การส่งเข้า SAP  null = ร่าง ยังไม่ส่ง */
+  sap: {
+    status: "queued" | "sending" | "posted" | "failed"; company: string; error: string; docNum: number | null;
+    requestedBy: string; requestedAt: string; finishedAt: string | null;
+  } | null;
 }
 /** ready = false: ฐานข้อมูลยังไม่ได้สร้างตาราง */
 export interface PurchaseRequests { ready: boolean; rows: PurchaseRequest[]; truncated: boolean }
@@ -270,6 +275,23 @@ export const purchaseRequestApi = {
   update: (id: string, updatedAt: string, body: PurchaseRequestInput) =>
     request<PurchaseRequest>("/purchase-requests", { method: "PUT", body: JSON.stringify({ ...body, id, updatedAt }) }),
   cancel: (id: string, updatedAt: string, reason: string) => post<PurchaseRequest>("/purchase-requests/cancel", { id, updatedAt, reason }),
+};
+
+/** ส่งร่างใบเสนอความต้องการซื้อเข้า SAP เป็น Purchase Request */
+export interface SapPurchaseSettings { enabled: boolean; company: string; seriesPrefix: string; requester: string; useDimensions: boolean }
+export interface SapPurchaseInfo { settings: SapPurchaseSettings | null; connectorStatus: { at: string; error: string } | null }
+export interface SapPurchaseLine {
+  code: string; name: string; unit: string; quantity: number;
+  sapUnit: string | null; sapQuantity: number | null; sapPrice: number | null; problem: "noItem" | "unit" | "fraction" | null;
+}
+/** sig ส่งกลับตอนกดส่ง เพื่อยืนยันว่าข้อมูลยังเป็นชุดที่เห็นบนจอ */
+export interface SapPurchasePreview { company: string; lines: SapPurchaseLine[]; department: string; defaultDate: string; sig: string }
+export const sapPurchasesApi = {
+  get: () => request<SapPurchaseInfo>("/sap-purchases"),
+  saveSettings: (value: SapPurchaseSettings) => request<{ success: boolean }>("/sap-purchases/settings", { method: "PUT", body: JSON.stringify(value) }),
+  preview: (id: string, updatedAt: string) => request<SapPurchasePreview>(`/sap-purchases/preview${qs({ id, updatedAt })}`),
+  send: (id: string, updatedAt: string, sig: string, requiredDate: string) => post<PurchaseRequest>("/sap-purchases/send", { id, updatedAt, sig, requiredDate }),
+  withdraw: (id: string, updatedAt: string) => post<PurchaseRequest>("/sap-purchases/withdraw", { id, updatedAt }),
 };
 
 export const auditApi = {

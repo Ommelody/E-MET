@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Settings, Hash, CalendarRange, ShoppingCart, Shield, Save, RotateCcw, Info, FileText, BookOpen, Upload, ExternalLink } from "lucide-react";
 import { settingsApi, manualApi, type ManualInfo } from "../lib/api";
 import { Button, Card, Field, inputClass, Spinner, EmptyState, PageHeader, useToast } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 type DocType = "REQ" | "GI1" | "GI2" | "PR";
@@ -286,7 +287,7 @@ function ManualSettings() {
   };
 
   const reset = async () => {
-    if (!window.confirm("กลับไปใช้คู่มือที่มากับระบบ? ไฟล์ที่อัปโหลดไว้จะถูกลบ")) return;
+    if (!(await confirmDialog("กลับไปใช้คู่มือที่มากับระบบ?\nไฟล์ที่อัปโหลดไว้จะถูกลบ", { ok: "ใช้คู่มือเดิม", danger: true }))) return;
     setBusy(true);
     try { await manualApi.reset(); toast.push({ type: "success", msg: "กลับไปใช้คู่มือที่มากับระบบแล้ว" }); await load(); }
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }

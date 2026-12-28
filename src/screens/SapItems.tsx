@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info, PackagePlus, Plug, Refre
 import { sapItemsApi, type SapItemRow, type SapItems as SapItemsData } from "../lib/api";
 import { fmtBaht, fmtDateTime, fmtNumber } from "../lib/format";
 import { Badge, Button, Card, EmptyState, inputClass, Modal, PageHeader, Spinner, useToast, usePaging, Pager } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 type View = SapItemRow["status"] | "notInSap";
@@ -74,11 +75,11 @@ export default function SapItems({ user }: { user: User }) {
     rs.forEach((r) => (on ? next.add(r.code) : next.delete(r.code)));
     return next;
   });
-  const apply = () => {
+  const apply = async () => {
     const what = view === "new" || view === "newInactive" ? `เพิ่มพัสดุใหม่ ${fmtNumber(chosen.length)} รายการเข้าคลังพัสดุ?`
       : view === "unit" ? `เปลี่ยนหน่วยของ ${fmtNumber(chosen.length)} รายการตาม SAP?\n\nจำนวนคงเหลือจะไม่ถูกแปลงให้`
         : `ปรับข้อมูล ${fmtNumber(chosen.length)} รายการตาม SAP?`;
-    if (!window.confirm(what)) return;
+    if (!(await confirmDialog(what, { ok: view === "new" || view === "newInactive" ? "เพิ่มเข้าคลัง" : "ปรับตาม SAP" }))) return;
     run(async () => {
       const r = await sapItemsApi.apply(chosen.map(({ code, sig }) => ({ code, sig })));
       if (r.added) toast.push({ type: "success", msg: `เพิ่มพัสดุใหม่แล้ว ${fmtNumber(r.added)} รายการ` });
@@ -87,11 +88,12 @@ export default function SapItems({ user }: { user: User }) {
     });
   };
 
-  const toggleAuto = () => {
+  const toggleAuto = async () => {
     const on = !data!.auto;
-    if (on && !window.confirm(
+    if (on && !(await confirmDialog(
       `เปิดนำเข้าพัสดุใหม่อัตโนมัติ?\n\nรหัสใหม่ในกลุ่มที่ดึงจะเข้าคลังพัสดุและเบิกได้ทุกรอบที่ดึงจาก SAP โดยยอดเริ่มที่ 0${counts.new ? `\nรวมพัสดุใหม่ที่รออยู่ตอนนี้ ${fmtNumber(counts.new)} รายการ` : ""}`,
-    )) return;
+      { ok: "เปิดใช้" },
+    ))) return;
     run(async () => {
       await sapItemsApi.saveAuto(on);
       toast.push({ type: "success", msg: on ? "เปิดแล้ว มีผลในรอบดึงถัดไป" : "ปิดแล้ว พัสดุใหม่จะรอให้กดนำเข้า" });

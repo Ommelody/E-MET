@@ -22,6 +22,18 @@ export function calcTotals(amounts: number[], vatMode: PurchaseRequestVat) {
 export const committeeRoles = (total: number) =>
   total > 100_000 ? ["ประธานกรรมการ", "กรรมการ", "กรรมการและเลขานุการ"] : ["กรรมการ"];
 
+/** สถานะที่แสดงทั้งในรายการใบและหน้าจุดสั่งซื้อ */
+export function docStatus(d: PurchaseRequest): { label: string; bg: string; color: string } {
+  if (d.status === "cancelled") return { label: "ยกเลิก", bg: "#fee2e2", color: "#b91c1c" };
+  switch (d.sap?.status) {
+    case "queued": return { label: "รอส่งเข้า SAP", bg: "#e0f2fe", color: "#0369a1" };
+    case "sending": return { label: "กำลังสร้างใน SAP", bg: "#e0f2fe", color: "#0369a1" };
+    case "failed": return { label: "SAP ไม่รับ", bg: "#ffe4e6", color: "#be123c" };
+    case "posted": return { label: `PR ใน SAP ${d.sap.docNum}`, bg: "#d1fae5", color: "#047857" };
+    default: return { label: "ร่าง PR", bg: "#ede9fe", color: "#6d28d9" };
+  }
+}
+
 // ── แบบฟอร์มสำหรับพิมพ์ ─────────────────────────────────────────
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

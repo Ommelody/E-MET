@@ -565,6 +565,20 @@ create table if not exists public.purchase_requests (
 );
 create index if not exists idx_purchase_requests_created on public.purchase_requests (created_at desc);
 
+-- ส่งร่างเข้า SAP เป็น Purchase Request
+alter table public.purchase_requests
+  add column if not exists sap_status       text check (sap_status in ('queued', 'sending', 'posted', 'failed')),  -- ว่าง = ร่าง ยังไม่ส่ง
+  add column if not exists sap_company      text not null default '',   -- Database Name ของบริษัทใน SAP ที่ส่งเข้า
+  add column if not exists sap_payload      jsonb,                      -- เนื้อหาที่ให้โปรแกรมตัวกลางสร้างใน SAP
+  add column if not exists sap_error        text not null default '',
+  add column if not exists sap_doc_entry    integer,
+  add column if not exists sap_doc_num      integer,                    -- เลขที่ Purchase Request ใน SAP
+  add column if not exists sap_requested_by text not null default '',
+  add column if not exists sap_requested_at timestamptz,
+  add column if not exists sap_claimed_at   timestamptz,
+  add column if not exists sap_finished_at  timestamptz;
+create index if not exists idx_purchase_requests_sap on public.purchase_requests (sap_requested_at) where sap_status in ('queued', 'sending');
+
 alter table public.purchase_requests enable row level security;
 grant select, insert, update, delete on public.purchase_requests to service_role;
 

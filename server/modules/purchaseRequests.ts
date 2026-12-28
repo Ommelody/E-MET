@@ -30,12 +30,14 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const isDate = (s: unknown): s is string =>
   typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 
-const toClient = (r: any) => ({
+export const toClient = (r: any) => ({
   id: r.id, docDate: r.doc_date, kind: r.kind, department: r.department, phone: r.phone, budgetRef: r.budget_ref, note: r.note,
   vatMode: r.vat_mode, items: r.items ?? [], committee: r.committee ?? [],
   subtotal: Number(r.subtotal), vat: Number(r.vat), total: Number(r.total),
   status: r.status, cancelReason: r.cancel_reason, createdBy: r.created_by, createdByName: r.created_by_name,
   createdAt: r.created_at, updatedAt: r.updated_at,
+  // ฐานที่ยังไม่ได้รันไฟล์ SQL รุ่นใหม่ไม่มีคอลัมน์ sap_* ถือว่ายังไม่เคยส่ง
+  sap: r.sap_status ? { status: r.sap_status, company: r.sap_company, error: r.sap_error, docNum: r.sap_doc_num, requestedBy: r.sap_requested_by, requestedAt: r.sap_requested_at, finishedAt: r.sap_finished_at } : null,
 });
 
 /** ตรวจและคำนวณเนื้อหาเอกสาร — คืน { error } ถ้าข้อมูลไม่ครบ */
@@ -115,21 +117,31 @@ purchaseRequestsRouter.post("/", async (req, res) => {
   res.status(409).json({ error: "ออกเลขที่เอกสารไม่สำเร็จ กรุณาลองใหม่ หรือตรวจรูปแบบเลขที่ในตั้งค่าระบบ" });
 });
 
-/** แก้ไข / ยกเลิก ทำได้เฉพาะใบที่ยังใช้อยู่ และข้อมูลยังเป็นชุดที่ผู้ใช้เห็น (updatedAt) */
-async function updateActive(id: string, updatedAt: unknown, change: Record<string, any>) {
-  const { data, error } = await db.from("purchase_requests")
-    .update({ ...change, updated_at: new Date().toISOString() })
-    .eq("id", id).eq("status", "active").eq("updated_at", String(updatedAt ?? "")).select("*");
+export const STALE = "ใบนี้ถูกแก้ไข ยกเลิก หรือส่งไปแล้ว กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
+/** ใบที่ยังใช้อยู่และเป็นชุดที่ผู้ใช้เห็น (updatedAt) — null ถ้าไม่ใช่ */
+export async function readActive(id: unknown, updatedAt: unknown): Promise<any | null> {
+  const { data, error } = await db.from("purchase_requests").select("*")
+    .eq("id", String(id ?? "")).eq("status", "active").eq("updated_at", String(updatedAt ?? "")).maybeSingle();
   if (error && error.code !== "22007") fail(error); // 22007 = updatedAt ไม่ใช่เวลา
+  return data ?? null;
+}
+/** บันทึกทับแถวที่อ่านมา ทุกการเปลี่ยนแปลงขยับ updated_at  คืน null ถ้ามีคนเปลี่ยนไปก่อน */
+export async function saveOver(row: any, change: Record<string, any>): Promise<any | null> {
+  const { data, error } = await db.from("purchase_requests").update({ ...change, updated_at: new Date().toISOString() })
+    .eq("id", row.id).eq("status", "active").eq("updated_at", row.updated_at).select("*");
+  if (error) fail(error);
   return data?.[0] ?? null;
 }
-const STALE = "ใบนี้ถูกแก้ไขหรือยกเลิกไปแล้ว กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
+const inFlight = (row: any) => ["queued", "sending"].includes(row.sap_status);
 
 purchaseRequestsRouter.put("/", async (req, res) => {
   const doc = await buildDoc(req.body ?? {});
   if ("error" in doc) return res.status(400).json(doc);
   const id = String(req.body.id ?? "");
-  const saved = await updateActive(id, req.body.updatedAt, doc.row);
+  const current = await readActive(id, req.body.updatedAt);
+  if (current && (inFlight(current) || current.sap_status === "posted")) return res.status(409).json({ error: "ใบนี้ส่งเข้า SAP แล้ว จึงแก้ไขไม่ได้" });
+  // แก้ใบที่ SAP ไม่รับ = กลับเป็นร่าง
+  const saved = current && await saveOver(current, { ...doc.row, ...(current.sap_status ? { sap_status: null, sap_error: "", sap_payload: null } : {}) });
   if (!saved) return res.status(409).json({ error: STALE });
   logAudit({ action: "PR_UPDATE", entityType: "purchase_request", entityId: id, detail: `แก้ไขใบเสนอความต้องการซื้อ ${describe(doc.row)}` });
   res.json(toClient(saved));
@@ -140,8 +152,10 @@ purchaseRequestsRouter.post("/cancel", async (req, res) => {
   const id = String(b.id ?? "");
   const reason = line(b.reason, 300);
   if (!reason) return res.status(400).json({ error: "กรุณาระบุเหตุผลที่ยกเลิก" });
-  const saved = await updateActive(id, b.updatedAt, { status: "cancelled", cancel_reason: reason });
+  const current = await readActive(id, b.updatedAt);
+  if (current && inFlight(current)) return res.status(409).json({ error: "กำลังส่งเข้า SAP ให้ถอนการส่งหรือรอผลก่อนยกเลิก" });
+  const saved = current && await saveOver(current, { status: "cancelled", cancel_reason: reason });
   if (!saved) return res.status(409).json({ error: STALE });
-  logAudit({ action: "PR_CANCEL", entityType: "purchase_request", entityId: id, detail: `ยกเลิกใบเสนอความต้องการซื้อ เหตุผล: ${reason}` });
+  logAudit({ action: "PR_CANCEL", entityType: "purchase_request", entityId: id, detail: `ยกเลิกใบเสนอความต้องการซื้อ เหตุผล: ${reason}${saved.sap_status === "posted" ? ` (Purchase Request ${saved.sap_doc_num} ใน SAP ไม่ได้ถูกยกเลิก)` : ""}` });
   res.json(toClient(saved));
 });

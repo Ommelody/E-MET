@@ -6,6 +6,7 @@ import { notifyStockChanged, openStockAdjust, useStockChanged } from "../lib/sto
 import { Button, Card, Field, inputClass, Modal, Spinner, EmptyState, PageHeader, useToast, CardList, ListCard, TableWrap, usePaging, Pager } from "../ui";
 import { printLocationLabel } from "../lib/qr";
 import QRScanner from "./QRScanner";
+import { confirmDialog } from "../lib/dialog";
 import type { User } from "../types";
 
 const empty = { code: "", name: "", category: "", unit: "", quantity: "0", minQuantity: "0", maxIssueQuantity: "", unitPrice: "0", location: "" };
@@ -107,7 +108,7 @@ export default function Inventory({ user }: { user: User }) {
   };
 
   const remove = async (it: any) => {
-    if (!confirm(`ยืนยันการลบวัสดุ "${it.name}"?`)) return;
+    if (!(await confirmDialog(`ยืนยันการลบวัสดุ "${it.name}"?`, { ok: "ลบ", danger: true }))) return;
     try { await inventoryApi.remove(it.id); toast.push({ type: "success", msg: "ลบวัสดุแล้ว" }); load(); }
     catch (e: any) { toast.push({ type: "error", msg: e.message }); }
   };

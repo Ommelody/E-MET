@@ -1,3 +1,4 @@
+import { alertDialog } from "./dialog";
 // โหลดไลบรารีสร้าง QR (qrcode-generator — pure JS ไม่พึ่ง canvas) จาก CDN ครั้งเดียว
 let qrPromise: Promise<void> | null = null;
 export function loadQRLib(): Promise<void> {
@@ -47,7 +48,7 @@ export async function printLocationLabel(item: {
 }) {
   // เปิดหน้าต่างทันทีใน user gesture (กันเบราว์เซอร์บล็อกป๊อปอัปหลัง await)
   const w = window.open("", "_blank", "width=520,height=340");
-  if (!w) { alert("กรุณาอนุญาตป๊อปอัป (popup) เพื่อพิมพ์ป้าย"); return; }
+  if (!w) { alertDialog("กรุณาอนุญาตป๊อปอัป (popup) เพื่อพิมพ์ป้าย"); return; }
   w.document.write('<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:20px">กำลังสร้างป้าย…</body>');
   let dataUrl = "";
   try {

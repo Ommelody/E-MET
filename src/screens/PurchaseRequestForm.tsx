@@ -4,6 +4,7 @@ import { authApi, purchaseRequestApi, type PurchaseRequest, type PurchaseRequest
 import { calcTotals, committeeRoles, KINDS, lineAmount, openDocumentWindow, showDocument, VAT_MODES } from "../lib/purchaseRequest";
 import { fmtBaht, fmtNumber } from "../lib/format";
 import { Button, Field, inputClass, Modal, useToast } from "../ui";
+import { confirmDialog } from "../lib/dialog";
 
 /** ข้อมูลตั้งต้นของฟอร์ม — มี id และ updatedAt เมื่อเป็นการแก้ไขใบเดิม */
 export type PurchaseRequestDraft = Omit<PurchaseRequestInput, "items"> & {
@@ -32,8 +33,8 @@ export default function PurchaseRequestForm({ draft, nameHints, onClose, onSaved
   const roles = committeeRoles(totals.total);
   const noPrice = rows.filter((r) => !(Number(r.unitPrice) > 0)).length;
 
-  const close = () => {
-    if (saving || (dirty && !window.confirm("ปิดโดยไม่บันทึกข้อมูลที่กรอกไว้?"))) return;
+  const close = async () => {
+    if (saving || (dirty && !(await confirmDialog("ปิดโดยไม่บันทึก?\nข้อมูลที่กรอกไว้จะหายไป", { ok: "ปิดโดยไม่บันทึก", cancel: "กรอกต่อ", danger: true })))) return;
     onClose();
   };
 
